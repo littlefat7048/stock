@@ -79,6 +79,8 @@ else:
     param_stock = st.query_params.get('stock', '2330')
     current_code = resolve_stock_query(param_stock)
 
+st.session_state['last_viewed_stock'] = current_code
+
 # 確保當前股票存在於選單中（若為特殊代號則動態補入）
 current_label = code_to_label.get(current_code)
 if not current_label:

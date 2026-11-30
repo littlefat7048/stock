@@ -18,4 +18,5 @@ data/cache/batch_intraday_*.json
 # data/cache/screener_results_*.json 保留強勢雷達快取供雲端秒開
 data/cache/day_trading_*.json
 data/cache/broker_*.json
+data/cache/v2_radar/
 # data/cache/report_*.json 保留盤後報告快取供雲端直接讀取

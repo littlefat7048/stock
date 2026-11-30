@@ -604,16 +604,31 @@ def get_common_css() -> str:
         display: none !important;
     }
 
-    /* ── 頂部 5 大功能快速導覽列（手機/電腦皆固定單行並排） ── */
+    /* ── 頂部功能快速導覽列（支援 7 項並排＋手機橫滑不跑版） ── */
     .top-nav-bar {
         display: grid;
-        grid-template-columns: repeat(5, 1fr);
+        grid-template-columns: repeat(7, minmax(0, 1fr));
         gap: 4px;
         margin-bottom: 10px;
         background: #141923;
-        padding: 5px 3px;
+        padding: 5px 4px;
         border-radius: 10px;
         border: 1px solid #263044;
+    }
+    @media (max-width: 768px) {
+        .top-nav-bar {
+            display: flex !important;
+            flex-wrap: nowrap !important;
+            overflow-x: auto !important;
+            -webkit-overflow-scrolling: touch;
+            scrollbar-width: none;
+        }
+        .top-nav-bar::-webkit-scrollbar { display: none; }
+        .top-nav-bar .top-nav-item {
+            flex: 0 0 auto !important;
+            padding: 6px 10px !important;
+            white-space: nowrap !important;
+        }
     }
     .top-nav-item {
         display: flex;
@@ -767,12 +782,15 @@ def inject_pwa_and_ux_enhancements():
     """, height=0, width=0)
 
 
-def get_top_nav_html(active: str = 'home') -> str:
-    """產生手機與電腦皆可一鍵切換的頂部 5 格導覽列 HTML（手機響應式自動縮字）"""
+def get_top_nav_html(active: str = 'home', stock_code: str = None) -> str:
+    """產生手機與電腦皆可一鍵切換的頂部導覽列 HTML（含 V2 AI 儀表板一鍵切換）"""
+    import streamlit as _st
+    carry = stock_code or _st.session_state.get('last_viewed_stock', '')
     items = [
         ('home', '📊 盤後日報', '📊 日報'),
         ('radar', '🚀 策略推薦', '🚀 推薦'),
         ('stock', '🔍 股票分析', '🔍 分析'),
+        ('v2', '✨ AI儀表板', '✨ AI版'),
         ('disposal', '🚨 處置雷達', '🚨 處置'),
         ('concept', '🏷️ 概念股', '🏷️ 概念'),
         ('watch', '⭐ 自選股', '⭐ 自選'),
@@ -780,8 +798,10 @@ def get_top_nav_html(active: str = 'home') -> str:
     links = []
     for key, label_full, label_mob in items:
         cls = "top-nav-item active" if key == active else "top-nav-item"
+        href = f"/?nav={key}&stock={carry}" if (key == 'v2' and carry) else f"/?nav={key}"
+        style_extra = "border:1px solid rgba(139,149,255,0.45);background:rgba(139,149,255,0.14);" if (key == 'v2' and key != active) else ""
         links.append(
-            f'<a href="/?nav={key}" target="_self" class="{cls}">'
+            f'<a href="{href}" target="_self" class="{cls}" style="{style_extra}">'
             f'<span class="nav-full">{label_full}</span>'
             f'<span class="nav-mobile">{label_mob}</span>'
             f'</a>'

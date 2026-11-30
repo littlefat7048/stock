@@ -13,9 +13,32 @@ sys.path.insert(0, os.path.dirname(__file__))
 st.set_page_config(page_title='台股每日分析', page_icon='📊', layout='wide')
 
 # ── 2. 攔截跳轉參數（點擊日報內的股票或頂部導覽列時切換頁面）───
+if 'nav' in st.query_params and st.query_params['nav']:
+    nav_target = str(st.query_params['nav']).strip()
+    carry_stock = str(st.query_params.get('stock', '')).strip()
+    del st.query_params['nav']
+    if 'stock' in st.query_params:
+        del st.query_params['stock']
+    if carry_stock:
+        st.session_state['target_stock'] = carry_stock
+        st.session_state['last_viewed_stock'] = carry_stock
+    if nav_target == 'v2':
+        st.switch_page("pages/6_✨_AI儀表板.py")
+    elif nav_target == 'radar':
+        st.switch_page("pages/4_🚀_強勢雷達.py")
+    elif nav_target == 'stock':
+        st.switch_page("pages/1_📊_股票分析.py")
+    elif nav_target == 'concept':
+        st.switch_page("pages/2_🏷️_概念股.py")
+    elif nav_target == 'watch':
+        st.switch_page("pages/3_⭐_自選股.py")
+    elif nav_target == 'disposal':
+        st.switch_page("pages/5_🚨_處置與注意股雷達.py")
+
 if 'stock' in st.query_params and st.query_params['stock']:
     stock_code = str(st.query_params['stock']).strip()
     st.session_state['target_stock'] = stock_code
+    st.session_state['last_viewed_stock'] = stock_code
     del st.query_params['stock']
     st.switch_page("pages/1_📊_股票分析.py")
 
@@ -28,20 +51,6 @@ if 'c_tab' in st.query_params and st.query_params['c_tab']:
     st.session_state['selected_concept_tab'] = str(st.query_params['c_tab']).strip()
     del st.query_params['c_tab']
     st.switch_page("pages/2_🏷️_概念股.py")
-
-if 'nav' in st.query_params and st.query_params['nav']:
-    nav_target = str(st.query_params['nav']).strip()
-    del st.query_params['nav']
-    if nav_target == 'radar':
-        st.switch_page("pages/4_🚀_強勢雷達.py")
-    elif nav_target == 'stock':
-        st.switch_page("pages/1_📊_股票分析.py")
-    elif nav_target == 'concept':
-        st.switch_page("pages/2_🏷️_概念股.py")
-    elif nav_target == 'watch':
-        st.switch_page("pages/3_⭐_自選股.py")
-    elif nav_target == 'disposal':
-        st.switch_page("pages/5_🚨_處置與注意股雷達.py")
 
 # ── 3. 注入父視窗跨 iframe 通訊監聽器 ─────────────────────
 components.html("""

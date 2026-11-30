@@ -14,7 +14,7 @@ import re
 import json
 import time
 import math
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import numpy as np
@@ -1217,7 +1217,7 @@ def build_v2_payload(code: str, force_refresh: bool = False) -> dict:
             "date_end": df_260["date"].iloc[-1],
             "trading_days": len(df_260),
             "inst_days": len(inst_dates),
-            "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+            "generated_at": datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M"),
         },
         "kpi": {
             "close": latest_close,

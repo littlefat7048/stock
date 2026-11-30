@@ -70,9 +70,11 @@
     if (!clean) return;
     if (EMBED_MODE === "streamlit") {
       try {
-        (window.parent || window.top).postMessage({ type: "navigate_v2_stock", stock: clean }, "*");
+        window.open(`/?nav=v2&stock=${encodeURIComponent(clean)}`, "_blank");
         return;
       } catch (e) {}
+      alert(`請在最上方搜尋欄輸入「${clean}」並按 🔍 分析即可切換！`);
+      return;
     }
     const url = new URL(window.location.href);
     url.searchParams.set("stock", clean);
@@ -83,7 +85,7 @@
     const code = (DATA.meta && DATA.meta.code) || "2330";
     if (EMBED_MODE === "streamlit") {
       try {
-        (window.parent || window.top).postMessage({ type: "navigate_v1_stock", stock: code }, "*");
+        window.open(`/?stock=${encodeURIComponent(code)}`, "_blank");
         return;
       } catch (e) {}
     }
@@ -166,28 +168,24 @@
             <button class="nav-btn" id="btn-theme-side">
               <span class="nav-left"><span>◑</span><span>切換配色（${theme === "dark" ? "靛夜" : "亮白"}）</span></span>
             </button>
-            <button class="nav-btn" id="btn-to-v1-side">
-              <span class="nav-left"><span>📊</span><span>切回經典版 (V1)</span></span>
-            </button>
+            ${EMBED_MODE !== "streamlit" ? `<button class="nav-btn" id="btn-to-v1-side"><span class="nav-left"><span>📊</span><span>切回經典版 (V1)</span></span></button>` : ""}
           </div>
         </aside>
 
         <main class="main-area">
           <div class="mobile-nav-strip">
             ${navItems.map((it) => `<button class="m-pill ${it.id === activeTab ? "active" : ""}" data-tab="${it.id}">${it.icon} ${it.label}</button>`).join("")}
-            <button class="m-pill" id="btn-to-v1-mob">📊 經典版</button>
+            ${EMBED_MODE !== "streamlit" ? `<button class="m-pill" id="btn-to-v1-mob">📊 經典版</button>` : ""}
           </div>
 
           <section class="top-panel">
             <div class="top-row-1">
               <div class="header-brand-inline">
                 <span class="header-title">台股 AI 儀表板</span>
-                <div class="search-pill">
-                  <input id="stock-input" list="stock-datalist" value="${m.code}" placeholder="代號或股名" />
-                  <span class="search-stock-name">${m.name}</span>
-                  <button class="btn-primary" id="btn-analyze">分析</button>
-                </div>
-                ${datalistHtml}
+                ${EMBED_MODE === "streamlit"
+                  ? `<div class="search-pill" style="padding:6px 14px;"><span style="font-size:15px;font-weight:900;color:var(--accent);">${m.code}</span><span class="search-stock-name" style="color:var(--text-main);font-size:14px;">${m.name}</span><span style="font-size:11px;color:var(--text-dim);">· ${m.market}</span></div>`
+                  : `<div class="search-pill"><input id="stock-input" list="stock-datalist" value="${m.code}" placeholder="代號或股名" /><span class="search-stock-name">${m.name}</span><button class="btn-primary" id="btn-analyze">分析</button></div>${datalistHtml}`
+                }
               </div>
               <div class="source-pill">
                 <span class="dot-green"></span>
@@ -195,7 +193,7 @@
               </div>
               <div class="top-actions">
                 <button class="icon-circle-btn" id="btn-theme-top" title="切換靛夜 / 亮白主題">${theme === "dark" ? "☀" : "☾"}</button>
-                <button class="icon-circle-btn" id="btn-to-v1-top" title="切回經典版 (V1)">↩</button>
+                ${EMBED_MODE !== "streamlit" ? `<button class="icon-circle-btn" id="btn-to-v1-top" title="切回經典版 (V1)">↩</button>` : ""}
               </div>
             </div>
 
@@ -212,7 +210,7 @@
               <button class="pill-btn" id="exp-print">列印 / PDF</button>
             </div>
 
-            ${(DATA.quick_stocks || []).length ? `
+            ${(EMBED_MODE !== "streamlit" && (DATA.quick_stocks || []).length) ? `
             <div class="quick-strip">
               <span style="font-size:11px;color:var(--text-dim);flex-shrink:0;">⭐ 快選：</span>
               ${(DATA.quick_stocks || []).map((q) => `<button class="quick-chip ${q.code === m.code ? "active" : ""}" data-quick-code="${q.code}">${q.code} ${q.name}</button>`).join("")}

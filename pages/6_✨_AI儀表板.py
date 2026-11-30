@@ -1,10 +1,11 @@
 """
 台股 AI 儀表板（V2 靛夜獨立版）
-- 與經典版 (V1) 透過頂部/側欄一鍵無縫切換，自動帶入當前股票代號
-- 100% 相容本機電腦、手機 PWA 與 Streamlit Community Cloud（不需第二個 Port）
+- 頂部採用原生 Streamlit 靛夜融合搜尋列＋快選列＋V1 切換鍵，
+  徹底避開 Streamlit Cloud iframe 跨網域沙盒限制，確保電腦與安卓手機 100% 可搜尋切換股票！
 """
 import os
 import sys
+import json
 import streamlit as st
 import streamlit.components.v1 as components
 
@@ -13,6 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from utils.helpers import (
     resolve_stock_query,
     get_searchable_stock_options,
+    get_tw_stock_chinese_info,
     inject_pwa_and_ux_enhancements,
 )
 from v2_radar.analytics import build_v2_payload
@@ -25,7 +27,7 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
-# 注入全螢幕無邊距樣式（讓 V2 儀表板完整撐滿桌機與手機視窗，消除雙捲軸）
+# 注入靛夜融合全螢幕樣式（讓原生搜尋列與下方 V2 儀表板無縫合體）
 st.markdown(
     """
     <style>
@@ -35,24 +37,87 @@ st.markdown(
     #MainMenu, footer {
         display: none !important;
     }
-    .stApp, .main, .block-container {
-        padding: 0 !important;
-        margin: 0 !important;
-        max-width: 100% !important;
+    html, body, .stApp, .main {
+        background: #0a0f24 !important;
+        color: #eef2ff !important;
+    }
+    .block-container {
+        padding: 8px 10px 0 10px !important;
+        margin: 0 auto !important;
+        max-width: 1680px !important;
         background: #0a0f24 !important;
     }
-    /* 讓主儀表板 iframe 撐滿 100% 視窗無雙捲軸，0px 橋接 iframe 保持隱藏 */
-    iframe[height="0"] {
-        height: 0 !important;
-        width: 0 !important;
-        display: none !important;
+    /* 縮小頂部控制列垂直間距 */
+    div[data-testid="stVerticalBlock"] > div {
+        gap: 0.35rem !important;
+    }
+    /* 靛夜風輸入框與按鈕 */
+    .stTextInput input {
+        background: #151c3a !important;
+        color: #eef2ff !important;
+        border: 1px solid rgba(139, 149, 255, 0.35) !important;
+        border-radius: 999px !important;
+        padding: 6px 14px !important;
+        font-weight: 700 !important;
+    }
+    .stButton > button {
+        background: #151c3a !important;
+        color: #eef2ff !important;
+        border: 1px solid rgba(139, 149, 255, 0.28) !important;
+        border-radius: 999px !important;
+        font-weight: 700 !important;
+        font-size: 12.5px !important;
+        padding: 4px 12px !important;
+        min-height: 36px !important;
+        white-space: nowrap !important;
+    }
+    .stButton > button[kind="primary"] {
+        background: #8b95ff !important;
+        color: #0b1024 !important;
+        border-color: transparent !important;
+    }
+    .stButton > button:hover {
+        border-color: #8b95ff !important;
+    }
+    /* 讓表單搜尋列在手機上也保持同一橫排不堆疊 */
+    [data-testid="stForm"] [data-testid="stHorizontalBlock"] {
+        flex-wrap: nowrap !important;
+        gap: 6px !important;
+        align-items: center !important;
+    }
+    [data-testid="stForm"] [data-testid="column"] {
+        min-width: 0 !important;
+    }
+    /* 美化 st.pills 為靛夜快選膠囊 */
+    [data-testid="stButtonGroup"] button {
+        background: #151c3a !important;
+        color: #cbd5e1 !important;
+        border: 1px solid rgba(139, 149, 255, 0.25) !important;
+        border-radius: 999px !important;
+        font-size: 12px !important;
+        font-weight: 700 !important;
+    }
+    [data-testid="stButtonGroup"] button[aria-pressed="true"],
+    [data-testid="stButtonGroup"] button[kind="pillsActive"] {
+        background: #8b95ff !important;
+        color: #0b1024 !important;
+        border-color: transparent !important;
     }
     iframe[height="960"] {
-        width: 100vw !important;
-        height: 100vh !important;
-        height: 100dvh !important;
+        width: 100% !important;
+        height: calc(100vh - 110px) !important;
+        height: calc(100dvh - 110px) !important;
+        min-height: 620px !important;
         border: none !important;
         display: block !important;
+        border-radius: 14px !important;
+    }
+    @media (max-width: 768px) {
+        .block-container { padding: 6px 6px 0 6px !important; }
+        iframe[height="960"] {
+            height: calc(100dvh - 112px) !important;
+            min-height: 560px !important;
+        }
     }
     </style>
     """,
@@ -61,41 +126,13 @@ st.markdown(
 
 inject_pwa_and_ux_enhancements()
 
-# 注入跨 iframe 切換股票 / 切回 V1 的父視窗監聽器
-components.html(
-    """
-    <script>
-    (function() {
-        try {
-            var p = window.parent || window.top;
-            if (p && !p._v2RadarBridgeReady) {
-                p._v2RadarBridgeReady = true;
-                p.addEventListener('message', function(e) {
-                    if (!e.data) return;
-                    var origin = p.location.origin || '';
-                    if (e.data.type === 'navigate_v2_stock' && e.data.stock) {
-                        p.location.href = origin + '/?nav=v2&stock=' + encodeURIComponent(e.data.stock);
-                    } else if (e.data.type === 'navigate_v1_stock') {
-                        var c = e.data.stock || '';
-                        p.location.href = c ? (origin + '/?stock=' + encodeURIComponent(c)) : origin + '/';
-                    }
-                });
-            }
-        } catch (err) {
-            console.error('V2 bridge error:', err);
-        }
-    })();
-    </script>
-    """,
-    height=0,
-    width=0,
-)
-
-# 解析目標股票代號（優先順序：session_state -> query_params -> 上次在 V1 看的股票 -> 預設 2330）
+# 解析目前目標股票代號
 if st.session_state.get("target_stock"):
     raw_target = str(st.session_state["target_stock"]).strip()
     st.session_state["target_stock"] = ""
     current_code = resolve_stock_query(raw_target)
+elif st.session_state.get("v2_current_code") and not st.query_params.get("stock"):
+    current_code = resolve_stock_query(str(st.session_state["v2_current_code"]))
 elif st.query_params.get("stock"):
     current_code = resolve_stock_query(str(st.query_params.get("stock")))
 elif st.session_state.get("last_viewed_stock"):
@@ -103,7 +140,89 @@ elif st.session_state.get("last_viewed_stock"):
 else:
     current_code = "2330"
 
+st.session_state["v2_current_code"] = current_code
 st.session_state["last_viewed_stock"] = current_code
+
+# ── 原生頂部控制列（100% 相容 Streamlit Cloud 與安卓手機，絕不受 iframe 沙盒阻擋）──
+cinfo = get_tw_stock_chinese_info(current_code)
+cur_name = cinfo.get("name", current_code)
+
+with st.form("v2_search_form", clear_on_submit=False, border=False):
+    col_inp, col_go, col_v1 = st.columns([3.2, 1.1, 1.3])
+    with col_inp:
+        user_query = st.text_input(
+            "搜尋股票",
+            value=f"{current_code}",
+            placeholder="輸入代號或中文名（如 8358、金居、台積電）",
+            label_visibility="collapsed",
+        )
+    with col_go:
+        submitted = st.form_submit_button("🔍 分析", type="primary", use_container_width=True)
+    with col_v1:
+        back_v1 = st.form_submit_button("📊 經典版", use_container_width=True)
+
+if back_v1:
+    st.session_state["target_stock"] = current_code
+    st.session_state["last_viewed_stock"] = current_code
+    st.switch_page("pages/1_📊_股票分析.py")
+
+if submitted and user_query.strip():
+    new_code = resolve_stock_query(user_query.strip())
+    if new_code and new_code != current_code:
+        st.session_state["v2_current_code"] = new_code
+        st.session_state["last_viewed_stock"] = new_code
+        st.query_params["stock"] = new_code
+        st.rerun()
+
+# 自選股＋熱門股一鍵快選列（原生按鈕，手機單手點直接切換！）
+quick_list = []
+try:
+    wl_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "watchlist.json")
+    if os.path.exists(wl_path):
+        with open(wl_path, "r", encoding="utf-8") as f:
+            for it in json.load(f):
+                c = str(it.get("code", "")).strip()
+                n = str(it.get("name", c)).strip()
+                if c:
+                    quick_list.append((c, n))
+except Exception:
+    pass
+
+seen_q = {c for c, _ in quick_list}
+for dc, dn in [("8358", "金居"), ("2330", "台積電"), ("2317", "鴻海"), ("2454", "聯發科")]:
+    if dc not in seen_q:
+        quick_list.append((dc, dn))
+        seen_q.add(dc)
+
+quick_list = quick_list[:6]
+pill_labels = [f"{qc} {qn}" for qc, qn in quick_list]
+pill_map = {f"{qc} {qn}": qc for qc, qn in quick_list}
+default_pill = f"{current_code} {cur_name}" if f"{current_code} {cur_name}" in pill_map else None
+
+if hasattr(st, "pills"):
+    chosen = st.pills(
+        "快速切換",
+        options=pill_labels,
+        default=default_pill,
+        label_visibility="collapsed",
+        key=f"v2_pills_{current_code}",
+    )
+    if chosen and pill_map.get(chosen) and pill_map[chosen] != current_code:
+        qc = pill_map[chosen]
+        st.session_state["v2_current_code"] = qc
+        st.session_state["last_viewed_stock"] = qc
+        st.query_params["stock"] = qc
+        st.rerun()
+else:
+    q_cols = st.columns(len(quick_list))
+    for idx, (qc, qn) in enumerate(quick_list):
+        with q_cols[idx]:
+            btn_type = "primary" if qc == current_code else "secondary"
+            if st.button(f"{qc} {qn}", key=f"v2_q_{qc}", type=btn_type, use_container_width=True):
+                st.session_state["v2_current_code"] = qc
+                st.session_state["last_viewed_stock"] = qc
+                st.query_params["stock"] = qc
+                st.rerun()
 
 
 @st.cache_data(ttl=1800, show_spinner=False)
@@ -111,7 +230,7 @@ def _cached_v2_payload(stock_code: str):
     return build_v2_payload(stock_code, force_refresh=False)
 
 
-with st.spinner(f"✨ 正在載入 {current_code} 的 AI 儀表板數據（日K / 法人 / 融資券 / 星鏈 / 河流圖）..."):
+with st.spinner(f"✨ 正在載入 {current_code} {cur_name} 的 AI 儀表板數據..."):
     payload = _cached_v2_payload(current_code)
 
 options_list, _, _ = get_searchable_stock_options()

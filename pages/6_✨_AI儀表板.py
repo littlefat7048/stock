@@ -18,7 +18,13 @@ from utils.helpers import (
     get_tw_stock_chinese_info,
     inject_pwa_and_ux_enhancements,
 )
-from v2_radar.analytics import build_v2_payload, generate_v2_debate, load_cached_v2_debate
+from v2_radar.analytics import (
+    build_v2_payload,
+    build_compare_payload,
+    build_market_screener_snapshot,
+    generate_v2_debate,
+    load_cached_v2_debate,
+)
 from v2_radar.builder import render_v2_dashboard_html
 
 st.set_page_config(
@@ -273,10 +279,30 @@ def _cached_v2_payload(stock_code: str):
     return build_v2_payload(stock_code, force_refresh=False)
 
 
-with st.spinner(f"✨ 正在載入 {current_code} {cur_name} 的 AI 儀表板數據..."):
-    payload = dict(_cached_v2_payload(current_code))
+@st.cache_data(ttl=1800, show_spinner=False)
+def _cached_v2_compare(primary_code: str, cmp_code: str):
+    base = _cached_v2_payload(primary_code)
+    return build_compare_payload(base, cmp_code)
 
-init_tab = "overview"
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def _cached_v2_screener():
+    return build_market_screener_snapshot(force_refresh=False)
+
+
+cmp_param = str(st.query_params.get("cmp", "") or st.session_state.get("v2_cmp_code", "")).strip()
+if cmp_param:
+    cmp_code = resolve_stock_query(cmp_param)
+    st.session_state["v2_cmp_code"] = cmp_code
+else:
+    cmp_code = ""
+
+with st.spinner(f"✨ 正在載入 {current_code} {cur_name} 的 AI 儀表板數據（含型態回測 / 新聞情緒 / 選股掃描）..."):
+    payload = dict(_cached_v2_payload(current_code))
+    payload["compare"] = _cached_v2_compare(current_code, cmp_code)
+    payload["screener"] = _cached_v2_screener()
+
+init_tab = "compare" if st.query_params.get("cmp") else "overview"
 if run_debate:
     init_tab = "aireview"
     with st.spinner(f"🤖 正在呼叫 Gemini 針對 {current_code} {cur_name} 進行多空三視角辯論..."):

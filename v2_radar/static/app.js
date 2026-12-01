@@ -17,6 +17,18 @@
     pendingPt: null,
   };
   let starPeriod = "20d";
+  let cmpPeriod = 60; // 60 | 120 | 250
+  let scrState = {
+    market: "all",
+    minYield: "",
+    maxPE: "",
+    maxPB: "",
+    minTurnover: "1",
+    instOnly: false,
+    kdGolden: false,
+    minTech: "",
+    limit: 30,
+  };
   let btState = {
     strategy: "ma_cross", // ma_cross | bollinger | rsi | inst_follow
     includeFee: true,
@@ -148,11 +160,14 @@
       { id: "overview", icon: "⊞", label: "總覽", tag: "技術面" },
       { id: "momentum", icon: "◎", label: "主力動能", tag: "技術面" },
       { id: "workbench", icon: "⫶", label: "K線工作台", tag: "技術面" },
+      { id: "compare", icon: "⚖", label: "雙股對比", tag: "技術面" },
       { id: "constellation", icon: "☆", label: "產業星鏈", tag: "產業" },
       { id: "fundamentals", icon: "💲", label: "基本面", tag: "基本面" },
       { id: "financials", icon: "📊", label: "財報估值", tag: "基本面" },
       { id: "chiprisk", icon: "🛡", label: "籌碼風險", tag: "籌碼" },
-      { id: "aireview", icon: "🤖", label: "AI 研判", tag: "策略" },
+      { id: "aireview", icon: "🤖", label: "AI 研判", tag: "AI 資訊" },
+      { id: "news", icon: "📰", label: "新聞情緒", tag: "AI 資訊" },
+      { id: "screener", icon: "▽", label: "條件選股", tag: "交易" },
       { id: "backtest", icon: "🧪", label: "策略回測", tag: "交易" },
     ];
 
@@ -243,11 +258,14 @@
           <div id="tab-overview" class="tab-pane ${activeTab === "overview" ? "active" : ""}"></div>
           <div id="tab-momentum" class="tab-pane ${activeTab === "momentum" ? "active" : ""}"></div>
           <div id="tab-workbench" class="tab-pane ${activeTab === "workbench" ? "active" : ""}"></div>
+          <div id="tab-compare" class="tab-pane ${activeTab === "compare" ? "active" : ""}"></div>
           <div id="tab-constellation" class="tab-pane ${activeTab === "constellation" ? "active" : ""}"></div>
           <div id="tab-fundamentals" class="tab-pane ${activeTab === "fundamentals" ? "active" : ""}"></div>
           <div id="tab-financials" class="tab-pane ${activeTab === "financials" ? "active" : ""}"></div>
           <div id="tab-chiprisk" class="tab-pane ${activeTab === "chiprisk" ? "active" : ""}"></div>
           <div id="tab-aireview" class="tab-pane ${activeTab === "aireview" ? "active" : ""}"></div>
+          <div id="tab-news" class="tab-pane ${activeTab === "news" ? "active" : ""}"></div>
+          <div id="tab-screener" class="tab-pane ${activeTab === "screener" ? "active" : ""}"></div>
           <div id="tab-backtest" class="tab-pane ${activeTab === "backtest" ? "active" : ""}"></div>
 
           <div class="global-footer">
@@ -345,11 +363,14 @@
     if (activeTab === "overview") renderOverview();
     else if (activeTab === "momentum") renderMomentum();
     else if (activeTab === "workbench") renderWorkbench();
+    else if (activeTab === "compare") renderCompare();
     else if (activeTab === "constellation") renderConstellation();
     else if (activeTab === "fundamentals") renderFundamentals();
     else if (activeTab === "financials") renderFinancialsVal();
     else if (activeTab === "chiprisk") renderChipRisk();
     else if (activeTab === "aireview") renderAIReview();
+    else if (activeTab === "news") renderNewsSentiment();
+    else if (activeTab === "screener") renderScreener();
     else if (activeTab === "backtest") renderBacktest();
   }
 
@@ -725,54 +746,84 @@
   }
 
   // ═══════════════════════════════════════════════════════════
-  // TAB 3: K線工作台 (Card 39 + Interactive Drawing)
+  // TAB 3: K線工作台 + 40 型態回測
   // ═══════════════════════════════════════════════════════════
   function renderWorkbench() {
     const pats = DATA.kline.patterns || [];
+    const pb = DATA.kline.pattern_backtest || { sample_bars: 0, date_start: "", date_end: "", rows: [] };
     document.getElementById("tab-workbench").innerHTML = `
-      <div class="card">
-        <div class="card-head">
-          <div class="card-title-wrap"><span class="card-num">39</span><span class="card-title">K 線工作台</span><span class="card-sub">| 日/週/月K · 布林通道 · ATR/OBV/DMI/乖離率 · 互動畫線 · 型態辨識</span></div>
-          <button class="seg-btn" id="btn-mob-draw" style="display:none;">✎ 畫線工具</button>
+      <div class="grid-wb-split">
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title-wrap"><span class="card-num">39</span><span class="card-title">K 線工作台</span><span class="card-sub">| 日/週/月K · 布林 · ATR/OBV/DMI/乖離率 · 畫線 · 型態辨識</span></div>
+            <button class="seg-btn" id="btn-mob-draw" style="display:none;">✎ 畫線工具</button>
+          </div>
+
+          <div class="wb-controls">
+            <div class="ctrl-group">
+              <span class="ctrl-label">週期</span>
+              ${["daily:日K", "weekly:週K", "monthly:月K"].map((s) => { const [k, lb] = s.split(":"); return `<button class="seg-btn ${wbState.tf === k ? "active" : ""}" data-wb-tf="${k}">${lb}</button>`; }).join("")}
+            </div>
+            <div class="ctrl-group">
+              <span class="ctrl-label">範圍</span>
+              ${[60, 120, 260].map((n) => `<button class="seg-btn ${wbState.count === n ? "active" : ""}" data-wb-cnt="${n}">${n} 根</button>`).join("")}
+            </div>
+            <div class="ctrl-group">
+              <span class="ctrl-label">疊圖</span>
+              <button class="seg-btn ${wbState.showMA ? "active" : ""}" id="wb-ma">均線</button>
+              <button class="seg-btn ${wbState.showBB ? "active" : ""}" id="wb-bb">布林通道</button>
+              <button class="seg-btn ${wbState.showPattern ? "active" : ""}" id="wb-pat">型態辨識</button>
+            </div>
+            <div class="ctrl-group">
+              <span class="ctrl-label">副圖</span>
+              ${["atr:ATR", "obv:OBV", "dmi:DMI", "bias:乖離率"].map((s) => { const [k, lb] = s.split(":"); return `<button class="seg-btn ${wbState.subInd === k ? "active" : ""}" data-wb-sub="${k}">${lb}</button>`; }).join("")}
+            </div>
+            <div class="ctrl-group wb-draw-group" id="wb-draw-bar">
+              <span class="ctrl-label">畫線</span>
+              <button class="seg-btn ${wbState.drawTool === "trend" ? "active" : ""}" data-wb-draw="trend">╱ 趨勢線</button>
+              <button class="seg-btn ${wbState.drawTool === "hline" ? "active" : ""}" data-wb-draw="hline">― 水平線</button>
+              <button class="seg-btn ${wbState.drawTool === "fib" ? "active" : ""}" data-wb-draw="fib">≡ 斐波那契</button>
+              <button class="seg-btn" id="wb-undo">↶ 復原</button>
+              <button class="seg-btn" id="wb-clear">✕ 清除</button>
+            </div>
+          </div>
+
+          <div id="wb-hint" style="font-size:13px;color:var(--accent);display:${wbState.drawTool ? "block" : "none"};">
+            ✎ 畫線模式已啟用（${wbState.drawTool === "hline" ? "點選圖上 1 個點即可畫水平線" : "依序點選圖上 2 個點建立線段，再次點擊按鈕可取消"}），畫線會自動儲存於本機瀏覽器。
+          </div>
+
+          <div id="ch-wb-main" class="chart-box-xl"></div>
+
+          <div class="card-foot">
+            <div><b>近期辨識型態：</b>${pats.length ? pats.slice(0, 8).map((x) => `<span style="margin-right:12px;font-weight:700;color:${x.bias === "bull" ? "var(--red)" : x.bias === "bear" ? "var(--green)" : "var(--amber)"};">${x.date.slice(5)} ${x.short_name || x.name}</span>`).join("") : "近期無明顯規則型態"}</div>
+          </div>
         </div>
 
-        <div class="wb-controls">
-          <div class="ctrl-group">
-            <span class="ctrl-label">週期</span>
-            ${["daily:日K", "weekly:週K", "monthly:月K"].map((s) => { const [k, lb] = s.split(":"); return `<button class="seg-btn ${wbState.tf === k ? "active" : ""}" data-wb-tf="${k}">${lb}</button>`; }).join("")}
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title-wrap"><span class="card-num">40</span><span class="card-title">型態回測</span><span class="card-sub">| 出現後 5日 / 10日統計</span></div>
           </div>
-          <div class="ctrl-group">
-            <span class="ctrl-label">範圍</span>
-            ${[60, 120, 260].map((n) => `<button class="seg-btn ${wbState.count === n ? "active" : ""}" data-wb-cnt="${n}">${n} 根</button>`).join("")}
+          <div class="table-wrap" style="flex:1;overflow-y:auto;">
+            <table class="data-tbl">
+              <thead><tr><th>型態</th><th>次數</th><th>5日後勝率</th><th>5日均報</th><th>10日後勝率</th><th>10日均報</th></tr></thead>
+              <tbody>
+                ${(pb.rows || []).map((r) => {
+                  const dotCol = r.bias === "bull" ? "var(--red)" : r.bias === "bear" ? "var(--green)" : "var(--amber)";
+                  return `<tr>
+                    <td><span style="color:${dotCol};margin-right:4px;">●</span><b>${r.name}</b></td>
+                    <td>${r.count}</td>
+                    <td>${r.win_5d != null ? r.win_5d + "%" : "--"}</td>
+                    <td class="${clsSign(r.avg_5d)}">${r.avg_5d != null ? fmtSign(r.avg_5d, 1, "%") : "--"}</td>
+                    <td>${r.win_10d != null ? r.win_10d + "%" : "--"}</td>
+                    <td class="${clsSign(r.avg_10d)}">${r.avg_10d != null ? fmtSign(r.avg_10d, 1, "%") : "--"}</td>
+                  </tr>`;
+                }).join("")}
+              </tbody>
+            </table>
           </div>
-          <div class="ctrl-group">
-            <span class="ctrl-label">疊圖</span>
-            <button class="seg-btn ${wbState.showMA ? "active" : ""}" id="wb-ma">均線</button>
-            <button class="seg-btn ${wbState.showBB ? "active" : ""}" id="wb-bb">布林通道</button>
-            <button class="seg-btn ${wbState.showPattern ? "active" : ""}" id="wb-pat">型態辨識</button>
+          <div class="card-foot">
+            樣本：日K ${pb.sample_bars} 根（${pb.date_start} ～ ${pb.date_end}）。勝率定義：偏多/中性型態＝之後上漲比例，偏空型態＝之後下跌比例；均報為出現當日收盤買進並持有之平均報酬率。
           </div>
-          <div class="ctrl-group">
-            <span class="ctrl-label">副圖</span>
-            ${["atr:ATR", "obv:OBV", "dmi:DMI", "bias:乖離率"].map((s) => { const [k, lb] = s.split(":"); return `<button class="seg-btn ${wbState.subInd === k ? "active" : ""}" data-wb-sub="${k}">${lb}</button>`; }).join("")}
-          </div>
-          <div class="ctrl-group wb-draw-group" id="wb-draw-bar">
-            <span class="ctrl-label">畫線</span>
-            <button class="seg-btn ${wbState.drawTool === "trend" ? "active" : ""}" data-wb-draw="trend">╱ 趨勢線</button>
-            <button class="seg-btn ${wbState.drawTool === "hline" ? "active" : ""}" data-wb-draw="hline">― 水平線</button>
-            <button class="seg-btn ${wbState.drawTool === "fib" ? "active" : ""}" data-wb-draw="fib">≡ 斐波那契</button>
-            <button class="seg-btn" id="wb-undo">↶ 復原</button>
-            <button class="seg-btn" id="wb-clear">✕ 清除</button>
-          </div>
-        </div>
-
-        <div id="wb-hint" style="font-size:13px;color:var(--accent);display:${wbState.drawTool ? "block" : "none"};">
-          ✎ 畫線模式已啟用（${wbState.drawTool === "hline" ? "點選圖上 1 個點即可畫水平線" : "依序點選圖上 2 個點建立線段，再次點擊按鈕可取消"}），畫線會自動儲存於本機瀏覽器。
-        </div>
-
-        <div id="ch-wb-main" class="chart-box-xl"></div>
-
-        <div class="card-foot">
-          <div><b>近期辨識型態：</b>${pats.length ? pats.slice(0, 8).map((x) => `<span style="margin-right:12px;font-weight:700;color:${x.bias === "bull" ? "var(--red)" : x.bias === "bear" ? "var(--green)" : "var(--amber)"};">${x.date.slice(5)} ${x.short_name || x.name}</span>`).join("") : "近期無明顯規則型態"}</div>
         </div>
       </div>`;
 
@@ -1648,6 +1699,354 @@
         ],
       });
     }
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  // TAB: 雙股對比 (Card 41)
+  // ═══════════════════════════════════════════════════════════
+  function renderCompare() {
+    const cmp = DATA.compare || {};
+    const p = palette();
+    if (!cmp.a || !cmp.b || cmp.error) {
+      document.getElementById("tab-compare").innerHTML = `<div class="card"><div class="card-head"><span class="card-num">41</span><span class="card-title">雙股對比</span></div><div style="padding:20px;color:var(--text-muted);">${cmp.error || "暫無對比資料，請於上方輸入第二檔股票代號進行對比。"}</div></div>`;
+      return;
+    }
+    const A = cmp.a;
+    const B = cmp.b;
+
+    function _cmpUrl(newB) {
+      const clean = String(newB || "").trim().split(/\s+/)[0].toUpperCase();
+      if (!clean) return;
+      if (EMBED_MODE === "streamlit") {
+        try { window.open(`/?nav=v2&stock=${encodeURIComponent(A.code)}&cmp=${encodeURIComponent(clean)}`, "_blank"); return; } catch (e) {}
+      }
+      const u = new URL(window.location.href);
+      u.searchParams.set("cmp", clean);
+      window.location.href = u.toString();
+    }
+
+    document.getElementById("tab-compare").innerHTML = `
+      <div class="card" style="margin-bottom:14px;">
+        <div class="card-head">
+          <div class="card-title-wrap"><span class="card-num">41</span><span class="card-title">雙股對比</span><span class="card-sub">| ${A.code} ${A.name} vs ${B.code} ${B.name} · K線 · 走勢 · 六維 · 指標對照</span></div>
+          <div class="ctrl-group">
+            <span class="ctrl-label">對比股票</span>
+            <input id="cmp-code-inp" class="scr-input" value="${B.code}" placeholder="代號" />
+            <button class="seg-btn active" id="btn-cmp-go">比較</button>
+            <span class="ctrl-label" style="margin-left:6px;">區間</span>
+            ${[60, 120, 250].map((n) => `<button class="seg-btn ${cmpPeriod === n ? "active" : ""}" data-cmp-p="${n}">${n} 日</button>`).join("")}
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-cmp-top">
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title-wrap"><b style="color:var(--accent);">${A.code} ${A.name}</b><b class="${clsSign(A.change)}">${fmtNum(A.close)}</b><span class="${clsSign(A.change)}">${fmtSign(A.change_pct, 2, "%")}</span></div>
+            <span class="badge badge-info">評分 ${A.score} (${A.grade}級)</span>
+          </div>
+          <div id="ch-cmp-ka" class="chart-box"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title-wrap"><b style="color:var(--amber);">${B.code} ${B.name}</b><b class="${clsSign(B.change)}">${fmtNum(B.close)}</b><span class="${clsSign(B.change)}">${fmtSign(B.change_pct, 2, "%")}</span></div>
+            <span class="badge badge-warn">評分 ${B.score} (${B.grade}級)</span>
+          </div>
+          <div id="ch-cmp-kb" class="chart-box"></div>
+        </div>
+      </div>
+
+      <div class="grid-cmp-bot">
+        <div class="card">
+          <div class="card-head"><div class="card-title-wrap"><span class="card-title">相對報酬走勢比較（基期=100）</span></div></div>
+          <div id="ch-cmp-norm" class="chart-box"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><div class="card-title-wrap"><span class="card-title">六維雷達對照</span></div></div>
+          <div id="ch-cmp-radar" class="chart-box"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><div class="card-title-wrap"><span class="card-title">關鍵指標左右對照</span></div></div>
+          <div class="table-wrap">
+            <table class="data-tbl">
+              <thead><tr><th>項目</th><th style="color:var(--accent);">${A.code} ${A.name}</th><th style="color:var(--amber);">${B.code} ${B.name}</th></tr></thead>
+              <tbody>
+                <tr><td>收盤價</td><td class="${clsSign(A.change)}"><b>${fmtNum(A.close)}</b></td><td class="${clsSign(B.change)}"><b>${fmtNum(B.close)}</b></td></tr>
+                <tr><td>今日漲跌</td><td class="${clsSign(A.change)}">${fmtSign(A.change_pct, 2, "%")}</td><td class="${clsSign(B.change)}">${fmtSign(B.change_pct, 2, "%")}</td></tr>
+                <tr><td>綜合評分 / 等級</td><td><b>${A.score} (${A.grade})</b></td><td><b>${B.score} (${B.grade})</b></td></tr>
+                <tr><td>主力燈號</td><td>${A.lamp === "green" ? "🟢 偏多" : A.lamp === "red" ? "🔴 警戒" : "🟡 中性"}</td><td>${B.lamp === "green" ? "🟢 偏多" : B.lamp === "red" ? "🔴 警戒" : "🟡 中性"}</td></tr>
+                <tr><td>本益比 / 淨值比</td><td>${A.per ?? "--"} / ${A.pbr ?? "--"}</td><td>${B.per ?? "--"} / ${B.pbr ?? "--"}</td></tr>
+                <tr><td>近5日三大法人</td><td class="${clsSign(A.inst_5d)}">${fmtInt(A.inst_5d)} 張</td><td class="${clsSign(B.inst_5d)}">${fmtInt(B.inst_5d)} 張</td></tr>
+                <tr><td>融資使用率</td><td>${A.margin_util != null ? A.margin_util + "%" : "--"}</td><td>${B.margin_util != null ? B.margin_util + "%" : "--"}</td></tr>
+                <tr><td>近5日均當沖</td><td>${A.avg_dt_5d != null ? A.avg_dt_5d + "%" : "--"}</td><td>${B.avg_dt_5d != null ? B.avg_dt_5d + "%" : "--"}</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>`;
+
+    document.querySelectorAll("[data-cmp-p]").forEach((b) => b.addEventListener("click", () => { cmpPeriod = Number(b.dataset.cmpP); renderCompare(); }));
+    document.getElementById("btn-cmp-go")?.addEventListener("click", () => _cmpUrl(document.getElementById("cmp-code-inp")?.value));
+    document.getElementById("cmp-code-inp")?.addEventListener("keydown", (e) => { if (e.key === "Enter") _cmpUrl(e.target.value); });
+
+    const drawMiniK = (cid, st) => {
+      const arr = (st.daily || []).slice(-cmpPeriod);
+      mountChart(cid)?.setOption({
+        tooltip: { trigger: "axis", backgroundColor: p.bgTip, borderColor: p.borderTip, textStyle: { color: p.text, fontSize: 12 } },
+        grid: [{ left: 48, right: 14, top: 14, height: "60%" }, { left: 48, right: 14, top: "78%", height: "16%" }],
+        xAxis: [
+          { type: "category", data: arr.map((x) => x.date.slice(5)), axisLabel: { color: p.muted, fontSize: 10 }, axisLine: { lineStyle: { color: p.grid } } },
+          { type: "category", gridIndex: 1, data: arr.map((x) => x.date.slice(5)), axisLabel: { show: false }, axisLine: { lineStyle: { color: p.grid } } },
+        ],
+        yAxis: [
+          { scale: true, splitLine: { lineStyle: { color: p.grid } }, axisLabel: { color: p.muted, fontSize: 10.5 } },
+          { gridIndex: 1, splitNumber: 2, splitLine: { show: false }, axisLabel: { show: false } },
+        ],
+        series: [
+          { name: "K線", type: "candlestick", data: arr.map((r) => [r.o, r.c, r.l, r.h]), itemStyle: { color: p.up, color0: p.down, borderColor: p.up, borderColor0: p.down } },
+          { name: "MA20", type: "line", data: arr.map((r) => r.ma20), showSymbol: false, lineStyle: { color: p.amber, width: 1.4 } },
+          { name: "MA60", type: "line", data: arr.map((r) => r.ma60), showSymbol: false, lineStyle: { color: p.purple, width: 1.3, type: "dashed" } },
+          { name: "量", type: "bar", xAxisIndex: 1, yAxisIndex: 1, data: arr.map((r) => ({ value: r.v, itemStyle: { color: r.c >= r.o ? "rgba(255,92,119,0.6)" : "rgba(34,197,94,0.6)" } })) },
+        ],
+      });
+    };
+    drawMiniK("ch-cmp-ka", A);
+    drawMiniK("ch-cmp-kb", B);
+
+    // Normalized return comparison
+    const aArr = (A.daily || []).slice(-cmpPeriod);
+    const bMap = Object.fromEntries((B.daily || []).map((x) => [x.date, x.c]));
+    const aBase = aArr[0]?.c || 1;
+    const bFirstDate = aArr.find((x) => bMap[x.date] != null)?.date;
+    const bBase = bFirstDate ? bMap[bFirstDate] : 1;
+    mountChart("ch-cmp-norm")?.setOption({
+      tooltip: { trigger: "axis", backgroundColor: p.bgTip, borderColor: p.borderTip, textStyle: { color: p.text, fontSize: 12.5 } },
+      legend: { top: 0, textStyle: { color: p.muted, fontSize: 12 } },
+      grid: { left: 48, right: 16, top: 30, bottom: 26 },
+      xAxis: { type: "category", data: aArr.map((x) => x.date.slice(5)), axisLabel: { color: p.muted, fontSize: 10.5 }, axisLine: { lineStyle: { color: p.grid } } },
+      yAxis: { type: "value", scale: true, splitLine: { lineStyle: { color: p.grid } }, axisLabel: { color: p.muted, fontSize: 11 } },
+      series: [
+        { name: `${A.code} ${A.name}`, type: "line", data: aArr.map((x) => Number(((x.c / aBase) * 100).toFixed(1))), showSymbol: false, lineStyle: { color: p.accent, width: 2.2 } },
+        { name: `${B.code} ${B.name}`, type: "line", data: aArr.map((x) => (bMap[x.date] != null ? Number(((bMap[x.date] / bBase) * 100).toFixed(1)) : null)), showSymbol: false, lineStyle: { color: p.amber, width: 2.2 } },
+      ],
+    });
+
+    // Overlay Radar
+    const rLabels = ["法人", "動能", "趨勢", "籌碼", "流動", "波動"];
+    mountChart("ch-cmp-radar")?.setOption({
+      tooltip: { backgroundColor: p.bgTip, borderColor: p.borderTip, textStyle: { color: p.text, fontSize: 12 } },
+      legend: { top: 0, textStyle: { color: p.muted, fontSize: 12 } },
+      radar: {
+        radius: "58%", center: ["50%", "55%"],
+        indicator: rLabels.map((l) => ({ name: l, max: 100 })),
+        axisName: { color: p.text, fontSize: 12, fontWeight: 700 },
+        splitLine: { lineStyle: { color: p.grid } }, axisLine: { lineStyle: { color: p.grid } },
+      },
+      series: [{
+        type: "radar",
+        data: [
+          { name: `${A.code} ${A.name}`, value: A.radar_values || [], areaStyle: { color: "rgba(139,149,255,0.22)" }, lineStyle: { color: p.accent, width: 2 }, itemStyle: { color: p.accent } },
+          { name: `${B.code} ${B.name}`, value: B.radar_values || [], areaStyle: { color: "rgba(245,158,11,0.20)" }, lineStyle: { color: p.amber, width: 2 }, itemStyle: { color: p.amber } },
+        ],
+      }],
+    });
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  // TAB: 新聞情緒 (Card 33)
+  // ═══════════════════════════════════════════════════════════
+  function renderNewsSentiment() {
+    const ns = DATA.news_sentiment || { total: 0, bull: 0, bear: 0, neutral: 0, net_score: 0, overall_label: "中性", summary: "", daily_series: [], items: [] };
+    const p = palette();
+
+    document.getElementById("tab-news").innerHTML = `
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title-wrap"><span class="card-num">33</span><span class="card-title">新聞情緒分析</span><span class="card-sub">| 近期新聞 × 股價</span></div>
+          <span class="badge ${ns.net_score >= 2 ? "badge-bull" : ns.net_score <= -2 ? "badge-bear" : "badge-info"}">整體情緒 ${ns.net_score > 0 ? "+" : ""}${ns.net_score}（${ns.overall_label}）</span>
+        </div>
+
+        <div class="grid-news">
+          <div>
+            <div id="ch-news-senti" class="chart-box-lg" style="height:400px;"></div>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:10px;min-width:0;">
+            <div style="background:var(--bg-card-inner);border:1px solid var(--border-card);border-radius:12px;padding:12px;font-size:14px;line-height:1.65;color:var(--text-main);">
+              ${ns.summary || "暫無摘要"}
+            </div>
+            <div class="news-list">
+              ${(ns.items || []).length ? ns.items.map((it) => {
+                const bCls = it.sentiment === "利多" ? "badge-bull" : it.sentiment === "利空" ? "badge-bear" : "badge-info";
+                return `
+                  <a class="news-card" href="${it.link || "#"}" target="_blank" rel="noopener noreferrer">
+                    <span class="badge ${bCls}" style="padding:2px 8px;font-size:11.5px;">${it.sentiment}</span>
+                    <div class="news-title">${it.title}</div>
+                    <div class="news-meta">${it.time_str} · ${it.source}</div>
+                  </a>`;
+              }).join("") : `<div style="padding:20px;text-align:center;color:var(--text-dim);">查無近期相關新聞</div>`}
+            </div>
+          </div>
+        </div>
+
+        <div class="card-foot">
+          共 ${ns.total} 則新聞（Google News RSS 詞典判讀）｜ 利多 <b class="up">${ns.bull}</b> · 利空 <b class="down">${ns.bear}</b> · 中性 <b>${ns.neutral}</b> ｜ 新聞標題判讀可能誤判，請點擊卡片閱讀原文。
+        </div>
+      </div>`;
+
+    const ds = ns.daily_series || [];
+    mountChart("ch-news-senti")?.setOption({
+      tooltip: { trigger: "axis", backgroundColor: p.bgTip, borderColor: p.borderTip, textStyle: { color: p.text, fontSize: 12.5 } },
+      legend: { top: 0, textStyle: { color: p.muted, fontSize: 12 } },
+      grid: { left: 48, right: 52, top: 34, bottom: 28 },
+      xAxis: { type: "category", data: ds.map((x) => x.date.slice(5)), axisLabel: { color: p.muted, fontSize: 11 }, axisLine: { lineStyle: { color: p.grid } } },
+      yAxis: [
+        { type: "value", name: "情緒", nameTextStyle: { color: p.muted, fontSize: 11 }, splitLine: { lineStyle: { color: p.grid } }, axisLabel: { color: p.muted, fontSize: 11 } },
+        { type: "value", name: "收盤", scale: true, nameTextStyle: { color: p.muted, fontSize: 11 }, splitLine: { show: false }, axisLabel: { color: p.muted, fontSize: 11 } },
+      ],
+      series: [
+        { name: "情緒分數", type: "bar", barMaxWidth: 26, data: ds.map((x) => ({ value: x.score, itemStyle: { color: x.score >= 0 ? "rgba(255,92,119,0.78)" : "rgba(34,197,94,0.78)", borderRadius: [4, 4, 0, 0] } })) },
+        { name: "收盤價", type: "line", yAxisIndex: 1, data: ds.map((x) => x.close), symbolSize: 5, lineStyle: { color: "#facc15", width: 2.2 }, itemStyle: { color: "#facc15" } },
+      ],
+    });
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  // TAB: 條件選股 (Card 42)
+  // ═══════════════════════════════════════════════════════════
+  function renderScreener() {
+    const scr = DATA.screener || { updated_at: "", total_market: 0, rows: [] };
+    const allRows = scr.rows || [];
+
+    const minY = parseFloat(scrState.minYield);
+    const maxPE = parseFloat(scrState.maxPE);
+    const maxPB = parseFloat(scrState.maxPB);
+    const minT = parseFloat(scrState.minTurnover);
+    const minTech = parseFloat(scrState.minTech);
+
+    const filtered = allRows.filter((r) => {
+      if (scrState.market !== "all" && r.market !== scrState.market) return false;
+      if (!Number.isNaN(minY) && (r.yield == null || r.yield < minY)) return false;
+      if (!Number.isNaN(maxPE) && (r.pe == null || r.pe > maxPE)) return false;
+      if (!Number.isNaN(maxPB) && (r.pb == null || r.pb > maxPB)) return false;
+      if (!Number.isNaN(minT) && (r.turnover_b == null || r.turnover_b < minT)) return false;
+      if (scrState.instOnly && (r.inst_net == null || r.inst_net <= 0)) return false;
+      if (scrState.kdGolden && !r.kd_golden) return false;
+      if (!Number.isNaN(minTech) && (r.tech_score == null || r.tech_score < minTech)) return false;
+      return true;
+    }).sort((a, b) => (b.tech_score ?? -1) - (a.tech_score ?? -1) || (b.turnover_b - a.turnover_b));
+
+    const shown = filtered.slice(0, scrState.limit);
+
+    document.getElementById("tab-screener").innerHTML = `
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title-wrap"><span class="card-num">42</span><span class="card-title">條件選股</span><span class="card-sub">| 全市場快篩（殖利率 · 本益比 · 淨值比 · 法人）＋ 前50熱門股深度篩（技術評分 · KD金叉）</span></div>
+          <span class="badge badge-info">符合 ${filtered.length} 檔（顯示 ${shown.length}）</span>
+        </div>
+
+        <div class="scr-bar">
+          <label class="scr-field">市場
+            <select id="scr-mkt" class="scr-select">
+              <option value="all" ${scrState.market === "all" ? "selected" : ""}>上市+上櫃</option>
+              <option value="上市" ${scrState.market === "上市" ? "selected" : ""}>上市</option>
+              <option value="上櫃" ${scrState.market === "上櫃" ? "selected" : ""}>上櫃</option>
+            </select>
+          </label>
+          <label class="scr-field">殖利率 ≥ <input id="scr-y" class="scr-input" value="${scrState.minYield}" placeholder="不限" /> %</label>
+          <label class="scr-field">本益比 ≤ <input id="scr-pe" class="scr-input" value="${scrState.maxPE}" placeholder="不限" /></label>
+          <label class="scr-field">淨值比 ≤ <input id="scr-pb" class="scr-input" value="${scrState.maxPB}" placeholder="不限" /></label>
+          <label class="scr-field">成交值 ≥ <input id="scr-tv" class="scr-input" value="${scrState.minTurnover}" placeholder="1" /> 億</label>
+          <label class="scr-field">評分 ≥ <input id="scr-ts" class="scr-input" value="${scrState.minTech}" placeholder="不限" /></label>
+          <label class="scr-field" style="cursor:pointer;"><input type="checkbox" id="scr-inst" ${scrState.instOnly ? "checked" : ""} /> 三大法人買超</label>
+          <label class="scr-field" style="cursor:pointer;"><input type="checkbox" id="scr-kd" ${scrState.kdGolden ? "checked" : ""} /> KD 金叉 (近3日)</label>
+          <label class="scr-field">取前
+            <select id="scr-lim" class="scr-select">
+              ${[20, 30, 50, 100].map((n) => `<option value="${n}" ${scrState.limit === n ? "selected" : ""}>${n}</option>`).join("")}
+            </select> 檔
+          </label>
+          <button class="seg-btn active" id="scr-apply">套用篩選</button>
+          <button class="seg-btn" id="scr-reset">重設</button>
+          <button class="seg-btn" id="scr-csv">匯出 CSV</button>
+        </div>
+
+        <div class="table-wrap" style="max-height:480px;overflow-y:auto;">
+          <table class="data-tbl">
+            <thead>
+              <tr><th>代號</th><th>名稱</th><th>市場</th><th>收盤</th><th>漲跌%</th><th>成交值(億)</th><th>殖利率%</th><th>本益比</th><th>淨值比</th><th>法人(張)</th><th>技術評分</th><th>KD(9)</th><th>操作</th></tr>
+            </thead>
+            <tbody>
+              ${shown.length ? shown.map((r) => `
+                <tr>
+                  <td><b>${r.code}</b></td>
+                  <td><b>${r.name}</b></td>
+                  <td>${r.market}</td>
+                  <td class="${clsSign(r.chg_pct)}"><b>${fmtNum(r.close)}</b></td>
+                  <td class="${clsSign(r.chg_pct)}"><b>${fmtSign(r.chg_pct, 2, "%")}</b></td>
+                  <td>${fmtNum(r.turnover_b, 1)}</td>
+                  <td>${r.yield != null ? r.yield.toFixed(2) : "--"}</td>
+                  <td>${r.pe != null ? r.pe.toFixed(1) : "--"}</td>
+                  <td>${r.pb != null ? r.pb.toFixed(2) : "--"}</td>
+                  <td class="${clsSign(r.inst_net)}">${r.inst_net != null ? (r.inst_net > 0 ? "+" : "") + fmtInt(r.inst_net) : "--"}</td>
+                  <td><b>${r.tech_score != null ? r.tech_score : "--"}</b></td>
+                  <td>${r.kd_k != null ? `${r.kd_golden ? '<span class="up">金叉 </span>' : ""}K${r.kd_k}/D${r.kd_d}` : "--"}</td>
+                  <td>
+                    <button class="seg-btn" data-scr-go="${r.code}">分析</button>
+                    <button class="seg-btn" data-scr-cmp="${r.code}">對比</button>
+                  </td>
+                </tr>`).join("") : `<tr><td colspan="13" style="text-align:center;color:var(--text-dim);padding:24px;">沒有符合條件的個股，請放寬篩選條件</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="card-foot">
+          全市場掃描 ${scr.total_market} 檔（精選成交值前 ${allRows.length} 檔快篩，前 50 大熱門股含即時 KD 與技術評分）｜ 快照更新：${scr.updated_at}
+        </div>
+      </div>`;
+
+    const applyScr = () => {
+      scrState.market = document.getElementById("scr-mkt")?.value || "all";
+      scrState.minYield = document.getElementById("scr-y")?.value.trim() || "";
+      scrState.maxPE = document.getElementById("scr-pe")?.value.trim() || "";
+      scrState.maxPB = document.getElementById("scr-pb")?.value.trim() || "";
+      scrState.minTurnover = document.getElementById("scr-tv")?.value.trim() || "";
+      scrState.minTech = document.getElementById("scr-ts")?.value.trim() || "";
+      scrState.instOnly = !!document.getElementById("scr-inst")?.checked;
+      scrState.kdGolden = !!document.getElementById("scr-kd")?.checked;
+      scrState.limit = Number(document.getElementById("scr-lim")?.value || 30);
+      renderScreener();
+    };
+    document.getElementById("scr-apply")?.addEventListener("click", applyScr);
+    document.getElementById("scr-mkt")?.addEventListener("change", applyScr);
+    document.getElementById("scr-inst")?.addEventListener("change", applyScr);
+    document.getElementById("scr-kd")?.addEventListener("change", applyScr);
+    document.getElementById("scr-lim")?.addEventListener("change", applyScr);
+    document.getElementById("scr-reset")?.addEventListener("click", () => {
+      scrState = { market: "all", minYield: "", maxPE: "", maxPB: "", minTurnover: "1", instOnly: false, kdGolden: false, minTech: "", limit: 30 };
+      renderScreener();
+    });
+    document.getElementById("scr-csv")?.addEventListener("click", () => {
+      const hdr = ["代號", "名稱", "市場", "收盤", "漲跌%", "成交值(億)", "殖利率%", "本益比", "淨值比", "法人(張)", "技術評分", "K9", "D9", "KD金叉"];
+      const lines = [hdr.join(",")].concat(filtered.map((r) => [r.code, r.name, r.market, r.close, r.chg_pct, r.turnover_b, r.yield ?? "", r.pe ?? "", r.pb ?? "", r.inst_net ?? "", r.tech_score ?? "", r.kd_k ?? "", r.kd_d ?? "", r.kd_golden ? "Y" : "N"].join(",")));
+      const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `台股條件選股_${scr.updated_at.slice(0, 10)}.csv`;
+      a.click();
+    });
+    document.querySelectorAll("[data-scr-go]").forEach((b) => b.addEventListener("click", () => navigateStock(b.dataset.scrGo)));
+    document.querySelectorAll("[data-scr-cmp]").forEach((b) => b.addEventListener("click", () => {
+      const c = b.dataset.scrCmp;
+      if (EMBED_MODE === "streamlit") {
+        try { window.open(`/?nav=v2&stock=${encodeURIComponent(DATA.meta.code)}&cmp=${encodeURIComponent(c)}`, "_blank"); return; } catch (e) {}
+      }
+      const u = new URL(window.location.href);
+      u.searchParams.set("cmp", c);
+      window.location.href = u.toString();
+    }));
   }
 
   window.addEventListener("resize", () => {

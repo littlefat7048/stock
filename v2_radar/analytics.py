@@ -700,10 +700,10 @@ def _build_margin_risk(df_price: pd.DataFrame, margin_rows: list, dt_rows: list,
 
 
 def build_v2_payload(code: str, force_refresh: bool = False) -> dict:
-    """建立單檔股票的完整 V2 AI 儀表板 JSON 資料包（含 Phase 2 財報估值 / AI 研判 / 策略回測）"""
+    """建立單檔股票的完整 V2 AI 儀表板 JSON 資料包（含型態回測 / 新聞情緒 / 財報估值 / AI 研判 / 策略回測）"""
     code = str(code).strip().upper()
     if not force_refresh:
-        cached = _load_json_cache(f"stock_v2_p2_{code}", ttl=CACHE_TTL_SEC)
+        cached = _load_json_cache(f"stock_v2_p3_{code}", ttl=CACHE_TTL_SEC)
         if cached:
             return cached
 
@@ -1170,10 +1170,12 @@ def build_v2_payload(code: str, force_refresh: bool = False) -> dict:
     # ── 7. 產業星鏈（Card 19）──
     constellation = _build_constellation(code, stock_meta, df_260, stocks_info)
 
-    # ── 8. 週K / 月K、型態辨識、財報估值、AI 研判與策略回測資料 ──
+    # ── 8. 週K / 月K、型態辨識、型態回測、新聞情緒、財報估值、AI 研判與策略回測資料 ──
     df_weekly = _resample_kline(df, "W-FRI")
     df_monthly = _resample_kline(df, "ME")
     patterns = _detect_patterns(df_260)
+    pattern_backtest = _compute_pattern_backtest(df)
+    news_sentiment = _fetch_news_sentiment(code, stock_meta.get("name", code), df_260)
 
     # 8A. 季度財報與三率估值（Phase 2: 財報估值）
     fs_rows = fetched.get("fs", [])
@@ -1387,6 +1389,7 @@ def build_v2_payload(code: str, force_refresh: bool = False) -> dict:
             "atr14": round(atr14, 2),
             "atr_pct": atr_pct,
             "patterns": patterns,
+            "pattern_backtest": pattern_backtest,
         },
         "overview": {
             "badge": badge,
@@ -1493,9 +1496,10 @@ def build_v2_payload(code: str, force_refresh: bool = False) -> dict:
         "chip_risk": chip_risk,
         "financials_val": financials_val,
         "ai_review": ai_review,
+        "news_sentiment": news_sentiment,
     }
 
-    _save_json_cache(f"stock_v2_p2_{code}", payload)
+    _save_json_cache(f"stock_v2_p3_{code}", payload)
     return payload
 
 
@@ -1620,3 +1624,474 @@ def generate_v2_debate(payload: dict, force_refresh: bool = False) -> dict:
         return parsed
     except Exception as e:
         return {"error": f"產生 AI 辯論時發生錯誤：{e}"}
+
+
+def _compute_pattern_backtest(df_full: pd.DataFrame) -> dict:
+    """
+    對整段歷史日K計算 11 種 K 線與波段型態出現後 5 日 / 10 日勝率與平均報酬
+    """
+    sub = df_full.reset_index(drop=True)
+    n = len(sub)
+    if n < 25:
+        return {"sample_bars": n, "date_start": "", "date_end": "", "rows": []}
+
+    c = sub["Close"].astype(float).values
+    o = sub["Open"].astype(float).values
+    h = sub["High"].astype(float).values
+    l = sub["Low"].astype(float).values
+    atr = sub["ATR14"].fillna(0).astype(float).values if "ATR14" in sub.columns else np.zeros(n)
+
+    hits = {
+        "多頭吞噬": ("bull", []),
+        "空頭吞噬": ("bear", []),
+        "錘子線": ("bull", []),
+        "晨星": ("bull", []),
+        "夜星": ("bear", []),
+        "向上缺口": ("bull", []),
+        "向下缺口": ("bear", []),
+        "十字星": ("neutral", []),
+        "W底突破": ("bull", []),
+        "M頭跌破": ("bear", []),
+        "頭肩底突破": ("bull", []),
+    }
+
+    for i in range(2, n - 1):
+        rng = max(h[i] - l[i], 1e-6)
+        body = abs(c[i] - o[i])
+        upper_sh = h[i] - max(o[i], c[i])
+        lower_sh = min(o[i], c[i]) - l[i]
+
+        # 多頭/空頭吞噬
+        if c[i - 1] < o[i - 1] and c[i] > o[i] and o[i] <= c[i - 1] and c[i] >= o[i - 1] and body / rng >= 0.5:
+            hits["多頭吞噬"][1].append(i)
+        if c[i - 1] > o[i - 1] and c[i] < o[i] and o[i] >= c[i - 1] and c[i] <= o[i - 1] and body / rng >= 0.5:
+            hits["空頭吞噬"][1].append(i)
+
+        # 錘子線
+        if lower_sh >= max(body, 1e-6) * 2.0 and upper_sh <= rng * 0.2 and body / rng <= 0.35:
+            hits["錘子線"][1].append(i)
+
+        # 晨星 / 夜星
+        b0 = abs(c[i - 2] - o[i - 2])
+        b1 = abs(c[i - 1] - o[i - 1])
+        r0 = max(h[i - 2] - l[i - 2], 1e-6)
+        r1 = max(h[i - 1] - l[i - 1], 1e-6)
+        if c[i - 2] < o[i - 2] and b0 / r0 >= 0.45 and b1 / r1 <= 0.3 and c[i] > o[i] and c[i] > (o[i - 2] + c[i - 2]) / 2:
+            hits["晨星"][1].append(i)
+        if c[i - 2] > o[i - 2] and b0 / r0 >= 0.45 and b1 / r1 <= 0.3 and c[i] < o[i] and c[i] < (o[i - 2] + c[i - 2]) / 2:
+            hits["夜星"][1].append(i)
+
+        # 向上 / 向下跳空缺口
+        if l[i] > h[i - 1] * 1.003:
+            hits["向上缺口"][1].append(i)
+        if h[i] < l[i - 1] * 0.997:
+            hits["向下缺口"][1].append(i)
+
+        # 十字星
+        if body / rng <= 0.08 and rng >= atr[i] * 0.55:
+            hits["十字星"][1].append(i)
+
+    # 波段極值找 W底突破 / M頭跌破 / 頭肩底突破
+    win = 4
+    lows, highs = [], []
+    for i in range(win, n - win):
+        if l[i] == np.min(l[i - win:i + win + 1]):
+            lows.append((i, l[i]))
+        if h[i] == np.max(h[i - win:i + win + 1]):
+            highs.append((i, h[i]))
+
+    for k in range(1, len(lows)):
+        i1, p1 = lows[k - 1]
+        i2, p2 = lows[k]
+        if 6 <= (i2 - i1) <= 45 and abs(p2 - p1) / max(p1, 1) <= 0.06:
+            neck = float(np.max(h[i1:i2 + 1]))
+            for j in range(i2 + 1, min(n, i2 + 25)):
+                if c[j] > neck and c[j - 1] <= neck:
+                    hits["W底突破"][1].append(j)
+                    break
+
+    for k in range(1, len(highs)):
+        i1, p1 = highs[k - 1]
+        i2, p2 = highs[k]
+        if 6 <= (i2 - i1) <= 45 and abs(p2 - p1) / max(p1, 1) <= 0.06:
+            neck = float(np.min(l[i1:i2 + 1]))
+            for j in range(i2 + 1, min(n, i2 + 25)):
+                if c[j] < neck and c[j - 1] >= neck:
+                    hits["M頭跌破"][1].append(j)
+                    break
+
+    for k in range(2, len(lows)):
+        i1, p1 = lows[k - 2]
+        i2, p2 = lows[k - 1]
+        i3, p3 = lows[k]
+        if (i3 - i1) <= 75 and p2 < p1 * 0.97 and p2 < p3 * 0.97 and abs(p1 - p3) / max(p1, 1) <= 0.07:
+            neck = float(np.max(h[i1:i3 + 1]))
+            for j in range(i3 + 1, min(n, i3 + 25)):
+                if c[j] > neck and c[j - 1] <= neck:
+                    hits["頭肩底突破"][1].append(j)
+                    break
+
+    rows = []
+    for name, (bias, idxs) in hits.items():
+        r5 = [((c[idx + 5] / c[idx]) - 1.0) * 100.0 for idx in idxs if idx + 5 < n and c[idx] > 0]
+        r10 = [((c[idx + 10] / c[idx]) - 1.0) * 100.0 for idx in idxs if idx + 10 < n and c[idx] > 0]
+
+        def _stats(arr):
+            if not arr:
+                return None, None
+            if bias == "bear":
+                win_pct = round(sum(1 for x in arr if x < 0) / len(arr) * 100.0, 0)
+            else:
+                win_pct = round(sum(1 for x in arr if x > 0) / len(arr) * 100.0, 0)
+            return int(win_pct), round(float(np.mean(arr)), 1)
+
+        w5, a5 = _stats(r5)
+        w10, a10 = _stats(r10)
+        rows.append({
+            "name": name,
+            "bias": bias,
+            "count": len(idxs),
+            "win_5d": w5,
+            "avg_5d": a5,
+            "win_10d": w10,
+            "avg_10d": a10,
+        })
+
+    return {
+        "sample_bars": n,
+        "date_start": str(sub["date"].iloc[0]),
+        "date_end": str(sub["date"].iloc[-1]),
+        "rows": rows,
+    }
+
+
+def _fetch_news_sentiment(code: str, name: str, df_260: pd.DataFrame) -> dict:
+    """
+    抓取 Google News RSS 繁體中文台股新聞並以財經關鍵字詞典計算日別情緒分數與股價對照
+    """
+    import xml.etree.ElementTree as ET
+    from urllib.parse import quote
+    from email.utils import parsedate_to_datetime
+
+    BULL_WORDS = [
+        "漲停", "創高", "新高", "大增", "爆發", "買超", "突破", "強勢", "擴產", "成長",
+        "訂單", "利多", "上修", "攻頂", "轉盈", "翻紅", "受惠", "熱絡", "湧買", "急拉", "看旺",
+    ]
+    BEAR_WORDS = [
+        "跌停", "重挫", "大跌", "違約", "斷頭", "賣超", "衰退", "處置", "虧損", "下修",
+        "利空", "破底", "急殺", "翻黑", "警戒", "壓力", "注意股", "崩跌", "慘", "縮水", "遭砍",
+    ]
+
+    items = []
+    daily_score = {}
+    bull_cnt, bear_cnt, neut_cnt = 0, 0, 0
+
+    try:
+        q = quote(f"{code} {name} 台股")
+        url = f"https://news.google.com/rss/search?q={q}&hl=zh-TW&gl=TW&ceid=TW:zh-Hant"
+        r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
+        if r.status_code == 200 and r.text:
+            root = ET.fromstring(r.text)
+            for item in root.findall(".//item")[:28]:
+                raw_title = (item.findtext("title") or "").strip()
+                link = (item.findtext("link") or "").strip()
+                pub_raw = (item.findtext("pubDate") or "").strip()
+
+                source = ""
+                title = raw_title
+                if " - " in raw_title:
+                    parts = raw_title.rsplit(" - ", 1)
+                    title = parts[0].strip()
+                    source = parts[1].strip()
+
+                dt_str = ""
+                time_str = ""
+                try:
+                    dt_obj = parsedate_to_datetime(pub_raw)
+                    dt_tw = dt_obj.astimezone(timezone(timedelta(hours=8)))
+                    dt_str = dt_tw.strftime("%Y-%m-%d")
+                    time_str = dt_tw.strftime("%Y-%m-%d %H:%M")
+                except Exception:
+                    dt_str = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
+                    time_str = dt_str
+
+                b_hits = sum(1 for w in BULL_WORDS if w in title)
+                s_hits = sum(1 for w in BEAR_WORDS if w in title)
+                sc = b_hits - s_hits
+                if sc > 0:
+                    senti = "利多"
+                    bull_cnt += 1
+                    score_norm = min(sc, 2)
+                elif sc < 0:
+                    senti = "利空"
+                    bear_cnt += 1
+                    score_norm = max(sc, -2)
+                else:
+                    senti = "中性"
+                    neut_cnt += 1
+                    score_norm = 0
+
+                if dt_str:
+                    daily_score[dt_str] = daily_score.get(dt_str, 0) + score_norm
+
+                items.append({
+                    "date": dt_str,
+                    "time_str": time_str,
+                    "title": title,
+                    "source": source or "Google 新聞",
+                    "link": link,
+                    "sentiment": senti,
+                    "score": score_norm,
+                })
+    except Exception:
+        pass
+
+    items.sort(key=lambda x: x["time_str"], reverse=True)
+
+    # 對齊近 25 個交易日的收盤價與每日新聞情緒
+    tail25 = df_260.tail(25)
+    daily_series = []
+    for _, row in tail25.iterrows():
+        d = str(row["date"])
+        daily_series.append({
+            "date": d,
+            "score": int(daily_score.get(d, 0)),
+            "close": round(float(row["Close"]), 2),
+        })
+
+    net_score = bull_cnt - bear_cnt
+    overall_label = "偏多" if net_score >= 2 else ("偏空" if net_score <= -2 else "中性")
+    if items:
+        summary = (
+            f"近期共彙整 {len(items)} 則相關新聞（利多 {bull_cnt}、利空 {bear_cnt}、中性 {neut_cnt}），"
+            f"整體新聞情緒淨分數 {net_score:+d}（{overall_label}）。新聞標題詞彙判讀僅供輔助，點擊卡片可直接閱讀原文。"
+        )
+    else:
+        summary = "暫時無法取得近期新聞 RSS 或查無足夠標題，請稍後再試。"
+
+    return {
+        "total": len(items),
+        "bull": bull_cnt,
+        "bear": bear_cnt,
+        "neutral": neut_cnt,
+        "net_score": net_score,
+        "overall_label": overall_label,
+        "summary": summary,
+        "daily_series": daily_series,
+        "items": items[:24],
+    }
+
+
+def build_compare_payload(primary_payload: dict, cmp_code: str = "") -> dict:
+    """
+    建立雙股對比（Card 41）輕量對照資料包：
+    主股票 vs 第二檔股票的 250 日 K 線、正規化報酬率、六維雷達與核心指標對照
+    """
+    p_meta = primary_payload.get("meta", {})
+    p_code = p_meta.get("code", "2330")
+
+    target_cmp = str(cmp_code or "").strip().upper()
+    if not target_cmp or target_cmp == p_code:
+        top_sync = primary_payload.get("constellation", {}).get("top_sync", [])
+        if top_sync and top_sync[0].get("code") != p_code:
+            target_cmp = top_sync[0]["code"]
+        else:
+            target_cmp = "2330" if p_code != "2330" else "2317"
+
+    b_full = build_v2_payload(target_cmp, force_refresh=False)
+    if b_full.get("error"):
+        return {"error": b_full["error"], "b_code": target_cmp}
+
+    def _compact(pl):
+        m = pl.get("meta", {})
+        k = pl.get("kpi", {})
+        ov = pl.get("overview", {})
+        rv = pl.get("fundamentals", {}).get("river", {}).get("summary", {})
+        cr = pl.get("chip_risk", {})
+        mom = pl.get("momentum", {})
+        daily = pl.get("kline", {}).get("daily", [])[-250:]
+        return {
+            "code": m.get("code"),
+            "name": m.get("name"),
+            "market": m.get("market"),
+            "close": k.get("close"),
+            "change": k.get("change"),
+            "change_pct": k.get("change_pct"),
+            "volume_lots": k.get("volume_lots"),
+            "score": ov.get("overall_score"),
+            "grade": ov.get("grade"),
+            "lamp": mom.get("lamp", "yellow"),
+            "radar_labels": ov.get("radar_5d", {}).get("labels", []),
+            "radar_values": ov.get("radar_5d", {}).get("values", []),
+            "per": rv.get("per"),
+            "pbr": rv.get("pbr"),
+            "inst_5d": ov.get("inst_5d"),
+            "margin_util": cr.get("margin_util"),
+            "avg_dt_5d": cr.get("avg_dt_ratio_5d"),
+            "daily": [{"date": r["date"], "o": r["o"], "h": r["h"], "l": r["l"], "c": r["c"], "v": r["v"], "ma5": r["ma5"], "ma20": r["ma20"], "ma60": r["ma60"]} for r in daily],
+        }
+
+    return {
+        "a": _compact(primary_payload),
+        "b": _compact(b_full),
+    }
+
+
+def build_market_screener_snapshot(force_refresh: bool = False) -> dict:
+    """
+    建立全市場條件選股（Card 42）快照：
+    結合上市/上櫃當日行情、殖利率/PE/PB、三大法人買賣超，並對前 60 大成交值熱門股批次計算 KD(9) 金叉與技術評分。
+    """
+    if not force_refresh:
+        cached = _load_json_cache("market_screener_v2", ttl=CACHE_TTL_SEC)
+        if cached and cached.get("rows"):
+            return cached
+
+    stocks_info = _load_tw_stocks_info()
+    rows_map = {}
+
+    # 1. 上市每日收盤
+    try:
+        r_tw = requests.get("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL", timeout=10)
+        if r_tw.status_code == 200:
+            for item in r_tw.json():
+                c = str(item.get("Code", "")).strip()
+                if len(c) != 4 or not c.isdigit():
+                    continue
+                close = _safe_float(str(item.get("ClosingPrice", "")).replace(",", ""), 0.0)
+                chg = _safe_float(str(item.get("Change", "")).replace(",", ""), 0.0)
+                vol_sh = _safe_float(str(item.get("TradeVolume", "")).replace(",", ""), 0.0)
+                val_nt = _safe_float(str(item.get("TradeValue", "")).replace(",", ""), 0.0)
+                if close <= 0 or val_nt <= 0:
+                    continue
+                prev = close - chg
+                chg_pct = round((chg / prev) * 100.0, 2) if prev > 0 else 0.0
+                rows_map[c] = {
+                    "code": c,
+                    "name": str(item.get("Name", "")).strip() or stocks_info.get(c, {}).get("name", c),
+                    "market": "上市",
+                    "type": "twse",
+                    "close": round(close, 2),
+                    "chg_pct": chg_pct,
+                    "vol_lots": int(round(vol_sh / 1000.0)),
+                    "turnover_b": round(val_nt / 1e8, 2),
+                }
+    except Exception:
+        pass
+
+    # 2. 上櫃每日收盤
+    try:
+        r_tp = requests.get("https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes", timeout=10)
+        if r_tp.status_code == 200:
+            for item in r_tp.json():
+                c = str(item.get("SecuritiesCompanyCode", "")).strip()
+                if len(c) != 4 or not c.isdigit():
+                    continue
+                close = _safe_float(str(item.get("Close", "")).replace(",", ""), 0.0)
+                chg = _safe_float(str(item.get("Change", "")).replace(",", ""), 0.0)
+                vol_sh = _safe_float(str(item.get("TradingShares", "")).replace(",", ""), 0.0)
+                val_nt = _safe_float(str(item.get("TransactionAmount", "")).replace(",", ""), 0.0)
+                if close <= 0 or val_nt <= 0:
+                    continue
+                prev = close - chg
+                chg_pct = round((chg / prev) * 100.0, 2) if prev > 0 else 0.0
+                rows_map[c] = {
+                    "code": c,
+                    "name": str(item.get("CompanyName", "")).strip() or stocks_info.get(c, {}).get("name", c),
+                    "market": "上櫃",
+                    "type": "tpex",
+                    "close": round(close, 2),
+                    "chg_pct": chg_pct,
+                    "vol_lots": int(round(vol_sh / 1000.0)),
+                    "turnover_b": round(val_nt / 1e8, 2),
+                }
+    except Exception:
+        pass
+
+    total_market = len(rows_map)
+
+    # 3. 補上全市場 PE/PB/殖利率 與 三大法人買賣超
+    val_data, inst_data = {}, {}
+    try:
+        from modules.screener import get_market_daily_valuation_data, get_market_daily_institution_data
+        val_data = get_market_daily_valuation_data(force_refresh=False) or {}
+        inst_data = get_market_daily_institution_data(force_refresh=False) or {}
+    except Exception:
+        pass
+
+    sorted_rows = sorted(rows_map.values(), key=lambda x: x["turnover_b"], reverse=True)[:180]
+    for r in sorted_rows:
+        c = r["code"]
+        vd = val_data.get(c, {})
+        id_ = inst_data.get(c, {})
+        r["pe"] = round(_safe_float(vd.get("pe"), 0.0), 1) if _safe_float(vd.get("pe"), 0.0) > 0 else None
+        r["pb"] = round(_safe_float(vd.get("pb"), 0.0), 2) if _safe_float(vd.get("pb"), 0.0) > 0 else None
+        r["yield"] = round(_safe_float(vd.get("yield"), 0.0), 2) if _safe_float(vd.get("yield"), 0.0) > 0 else None
+        r["inst_net"] = int(round(_safe_float(id_.get("total"), 0.0))) if c in inst_data else None
+        r["tech_score"] = None
+        r["kd_k"] = None
+        r["kd_d"] = None
+        r["kd_golden"] = False
+
+    # 4. 針對成交值前 50 大熱門股批次算技術評分與 KD(9) 金叉
+    top50 = sorted_rows[:50]
+    tickers = [f"{r['code']}.TWO" if r["type"] == "tpex" else f"{r['code']}.TW" for r in top50]
+    tk_map = {f"{r['code']}.TWO" if r["type"] == "tpex" else f"{r['code']}.TW": r for r in top50}
+
+    if tickers:
+        try:
+            dl = yf.download(tickers, period="2mo", progress=False, group_by="ticker", auto_adjust=False, threads=True)
+            for ytk, r_obj in tk_map.items():
+                try:
+                    sub = dl[ytk] if len(tickers) > 1 else dl
+                    sub = sub.dropna(subset=["Close", "High", "Low"])
+                    if len(sub) < 20:
+                        continue
+                    cl = sub["Close"].astype(float)
+                    hi = sub["High"].astype(float)
+                    lo = sub["Low"].astype(float)
+
+                    # 9日 KD
+                    low9 = lo.rolling(9).min()
+                    high9 = hi.rolling(9).max()
+                    rsv = ((cl - low9) / (high9 - low9).replace(0, np.nan)) * 100.0
+                    k_ser = rsv.ewm(alpha=1 / 3, adjust=False).mean()
+                    d_ser = k_ser.ewm(alpha=1 / 3, adjust=False).mean()
+                    k_now = _safe_float(k_ser.iloc[-1], 50.0)
+                    d_now = _safe_float(d_ser.iloc[-1], 50.0)
+                    golden = False
+                    if len(k_ser) >= 4:
+                        for idx_j in range(-3, 0):
+                            if k_ser.iloc[idx_j] > d_ser.iloc[idx_j] and k_ser.iloc[idx_j - 1] <= d_ser.iloc[idx_j - 1]:
+                                golden = True
+                                break
+
+                    ma5 = float(cl.tail(5).mean())
+                    ma20 = float(cl.tail(20).mean())
+                    cur_c = float(cl.iloc[-1])
+                    sc = 50.0
+                    sc += 15 if cur_c > ma5 else -10
+                    sc += 15 if cur_c > ma20 else -15
+                    sc += 10 if ma5 > ma20 else -8
+                    sc += 10 if k_now > d_now else -8
+                    sc += 8 if golden else 0
+                    if r_obj.get("inst_net") and r_obj["inst_net"] > 0:
+                        sc += 7
+
+                    r_obj["kd_k"] = int(round(k_now))
+                    r_obj["kd_d"] = int(round(d_now))
+                    r_obj["kd_golden"] = golden
+                    r_obj["tech_score"] = int(round(_clamp(sc, 10, 99)))
+                except Exception:
+                    continue
+        except Exception:
+            pass
+
+    out = {
+        "updated_at": datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M"),
+        "total_market": total_market,
+        "rows": sorted_rows,
+    }
+    _save_json_cache("market_screener_v2", out)
+    return out
+

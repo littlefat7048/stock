@@ -746,6 +746,90 @@ table.data-tbl tr.clickable:hover {
   .chart-box-xl { height: 550px; }
 }
 
+/* New Phase 3 Layouts: Workbench+PatternBacktest, Compare, News, Screener */
+.grid-wb-split {
+  display: grid;
+  grid-template-columns: 1.75fr 1fr;
+  gap: 14px;
+}
+.grid-cmp-top {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 14px;
+}
+.grid-cmp-bot {
+  display: grid;
+  grid-template-columns: 1.25fr 0.95fr 1.15fr;
+  gap: 14px;
+}
+.grid-news {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 14px;
+}
+.news-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 430px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.news-card {
+  display: block;
+  text-decoration: none;
+  background: var(--bg-card-inner);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  color: var(--text-main);
+  transition: border-color 0.15s, background 0.15s;
+}
+.news-card:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-pill);
+}
+.news-title {
+  font-size: 14px;
+  font-weight: 700;
+  margin-top: 4px;
+  line-height: 1.45;
+}
+.news-meta {
+  font-size: 12px;
+  color: var(--text-dim);
+  margin-top: 4px;
+}
+.scr-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  background: var(--bg-card-inner);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-md);
+}
+.scr-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.scr-input, .scr-select {
+  background: var(--bg-pill);
+  color: var(--text-main);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-pill);
+  padding: 4px 10px;
+  font-size: 13px;
+  font-weight: 700;
+  outline: none;
+}
+.scr-input { width: 72px; text-align: center; }
+
 /* ── Tablet RWD (820px ~ 1220px) ───────────────────────── */
 @media (max-width: 1220px) {
   .grid-ov-r1,
@@ -754,11 +838,16 @@ table.data-tbl tr.clickable:hover {
   .grid-ov-r4,
   .grid-mom-top,
   .grid-mom-bot,
-  .grid-3 {
+  .grid-3,
+  .grid-cmp-top,
+  .grid-cmp-bot {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .grid-ov-r1 > .card:first-child { grid-column: span 2; }
-  .grid-constellation { grid-template-columns: 1fr; }
+  .grid-ov-r1 > .card:first-child,
+  .grid-cmp-bot > .card:last-child { grid-column: span 2; }
+  .grid-constellation,
+  .grid-wb-split,
+  .grid-news { grid-template-columns: 1fr; }
   .bt-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
@@ -820,10 +909,15 @@ table.data-tbl tr.clickable:hover {
   .grid-2x2,
   .grid-3,
   .grid-constellation,
+  .grid-wb-split,
+  .grid-cmp-top,
+  .grid-cmp-bot,
+  .grid-news,
   .inst-split {
     grid-template-columns: 1fr !important;
   }
-  .grid-ov-r1 > .card:first-child { grid-column: span 1 !important; }
+  .grid-ov-r1 > .card:first-child,
+  .grid-cmp-bot > .card:last-child { grid-column: span 1 !important; }
   .chart-box-k { height: 260px; }
   .chart-box { height: 245px; }
   .chart-box-sm { height: 220px; }

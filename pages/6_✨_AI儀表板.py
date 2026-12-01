@@ -1,7 +1,8 @@
 """
-台股 AI 儀表板（V2 靛夜獨立版）
-- 頂部採用原生 Streamlit 靛夜融合搜尋列＋快選列＋V1 切換鍵，
-  徹底避開 Streamlit Cloud iframe 跨網域沙盒限制，確保電腦與安卓手機 100% 可搜尋切換股票！
+台股 AI 儀表板（V2 靛夜全版獨立頁）
+- 頂部單行緊湊型靛夜工具列（精簡搜尋框 + 分析 + 自選股快選膠囊 + 切回經典版全部同列）
+- 滿版寬螢幕自適應（左右僅留細緻邊距，不再浪費大面積留白）
+- 100% 原生 Streamlit 控制元件，本機電腦、安卓手機與 Streamlit Cloud 皆穩定運行
 """
 import os
 import sys
@@ -27,7 +28,7 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
-# 注入靛夜融合全螢幕樣式（讓原生搜尋列與下方 V2 儀表板無縫合體）
+# ── 全版靛夜樣式 + 單行緊湊工具列美化 ────────────────────────
 st.markdown(
     """
     <style>
@@ -37,85 +38,119 @@ st.markdown(
     #MainMenu, footer {
         display: none !important;
     }
-    html, body, .stApp, .main {
+    html, body, .stApp, .main, [data-testid="stAppViewContainer"] {
         background: #0a0f24 !important;
         color: #eef2ff !important;
     }
-    .block-container {
-        padding: 8px 10px 0 10px !important;
-        margin: 0 auto !important;
-        max-width: 1680px !important;
+    /* 解除窄版限制，實現真正全版寬螢幕（左右僅留 18px 俐落邊距） */
+    .block-container,
+    [data-testid="stMainBlockContainer"] {
+        padding: 8px 18px 0 18px !important;
+        margin: 0 !important;
+        max-width: 100% !important;
+        width: 100% !important;
         background: #0a0f24 !important;
     }
-    /* 縮小頂部控制列垂直間距 */
-    div[data-testid="stVerticalBlock"] > div {
+    div[data-testid="stVerticalBlock"] {
         gap: 0.35rem !important;
     }
-    /* 靛夜風輸入框與按鈕 */
-    .stTextInput input {
-        background: #151c3a !important;
-        color: #eef2ff !important;
+    /* 頂部單行靛夜工具列容器 */
+    [data-testid="stHorizontalBlock"]:first-of-type {
+        background: #131a36;
+        border: 1px solid rgba(139, 149, 255, 0.22);
+        border-radius: 14px;
+        padding: 6px 12px;
+        align-items: center !important;
+        gap: 8px !important;
+        box-shadow: 0 6px 18px rgba(3, 6, 20, 0.35);
+    }
+    /* 精簡輸入框（不再拉成超長一條） */
+    .stTextInput > div > div {
+        background: #0b1024 !important;
         border: 1px solid rgba(139, 149, 255, 0.35) !important;
         border-radius: 999px !important;
-        padding: 6px 14px !important;
+        min-height: 34px !important;
+    }
+    .stTextInput input {
+        background: transparent !important;
+        color: #f1f5ff !important;
+        padding: 5px 14px !important;
+        font-size: 15px !important;
         font-weight: 700 !important;
     }
-    .stButton > button {
-        background: #151c3a !important;
-        color: #eef2ff !important;
-        border: 1px solid rgba(139, 149, 255, 0.28) !important;
+    .stTextInput div[data-testid="InputInstructions"] {
+        display: none !important;
+    }
+    /* 統一靛夜按鈕配色（徹底覆寫全域綠色 primaryColor） */
+    .stButton > button,
+    button[data-testid="stBaseButton-secondary"] {
+        background: #1b2449 !important;
+        color: #e2e8ff !important;
+        border: 1px solid rgba(139, 149, 255, 0.30) !important;
         border-radius: 999px !important;
         font-weight: 700 !important;
-        font-size: 12.5px !important;
-        padding: 4px 12px !important;
+        font-size: 14.5px !important;
+        padding: 5px 15px !important;
         min-height: 36px !important;
+        height: 36px !important;
+        line-height: 1 !important;
         white-space: nowrap !important;
     }
-    .stButton > button[kind="primary"] {
+    .stButton > button[kind="primary"],
+    button[data-testid="stBaseButton-primary"] {
         background: #8b95ff !important;
         color: #0b1024 !important;
         border-color: transparent !important;
+        font-weight: 800 !important;
     }
     .stButton > button:hover {
         border-color: #8b95ff !important;
+        filter: brightness(1.08);
     }
-    /* 讓表單搜尋列在手機上也保持同一橫排不堆疊 */
-    [data-testid="stForm"] [data-testid="stHorizontalBlock"] {
-        flex-wrap: nowrap !important;
-        gap: 6px !important;
+    /* 單行快選膠囊微調 */
+    [data-testid="stButtonGroup"] {
+        display: flex !important;
+        flex-wrap: wrap !important;
+        gap: 7px !important;
         align-items: center !important;
     }
-    [data-testid="stForm"] [data-testid="column"] {
-        min-width: 0 !important;
-    }
-    /* 美化 st.pills 為靛夜快選膠囊 */
     [data-testid="stButtonGroup"] button {
-        background: #151c3a !important;
-        color: #cbd5e1 !important;
-        border: 1px solid rgba(139, 149, 255, 0.25) !important;
+        background: #0e142d !important;
+        color: #c2d0ee !important;
+        border: 1px solid rgba(139, 149, 255, 0.24) !important;
         border-radius: 999px !important;
-        font-size: 12px !important;
+        font-size: 14px !important;
         font-weight: 700 !important;
+        padding: 5px 13px !important;
+        min-height: 33px !important;
     }
     [data-testid="stButtonGroup"] button[aria-pressed="true"],
     [data-testid="stButtonGroup"] button[kind="pillsActive"] {
         background: #8b95ff !important;
         color: #0b1024 !important;
         border-color: transparent !important;
+        font-weight: 800 !important;
     }
+    /* 主儀表板全版滿屏高度 */
     iframe[height="960"] {
         width: 100% !important;
-        height: calc(100vh - 110px) !important;
-        height: calc(100dvh - 110px) !important;
-        min-height: 620px !important;
+        height: calc(100vh - 68px) !important;
+        height: calc(100dvh - 68px) !important;
+        min-height: 660px !important;
         border: none !important;
         display: block !important;
-        border-radius: 14px !important;
     }
-    @media (max-width: 768px) {
-        .block-container { padding: 6px 6px 0 6px !important; }
+    @media (max-width: 900px) {
+        .block-container,
+        [data-testid="stMainBlockContainer"] {
+            padding: 6px 6px 0 6px !important;
+        }
+        [data-testid="stHorizontalBlock"]:first-of-type {
+            padding: 8px !important;
+            gap: 6px !important;
+        }
         iframe[height="960"] {
-            height: calc(100dvh - 112px) !important;
+            height: calc(100dvh - 150px) !important;
             min-height: 560px !important;
         }
     }
@@ -126,7 +161,7 @@ st.markdown(
 
 inject_pwa_and_ux_enhancements()
 
-# 解析目前目標股票代號
+# ── 解析目前目標股票代號 ────────────────────────────────────
 if st.session_state.get("target_stock"):
     raw_target = str(st.session_state["target_stock"]).strip()
     st.session_state["target_stock"] = ""
@@ -143,38 +178,10 @@ else:
 st.session_state["v2_current_code"] = current_code
 st.session_state["last_viewed_stock"] = current_code
 
-# ── 原生頂部控制列（100% 相容 Streamlit Cloud 與安卓手機，絕不受 iframe 沙盒阻擋）──
 cinfo = get_tw_stock_chinese_info(current_code)
 cur_name = cinfo.get("name", current_code)
 
-with st.form("v2_search_form", clear_on_submit=False, border=False):
-    col_inp, col_go, col_v1 = st.columns([3.2, 1.1, 1.3])
-    with col_inp:
-        user_query = st.text_input(
-            "搜尋股票",
-            value=f"{current_code}",
-            placeholder="輸入代號或中文名（如 8358、金居、台積電）",
-            label_visibility="collapsed",
-        )
-    with col_go:
-        submitted = st.form_submit_button("🔍 分析", type="primary", use_container_width=True)
-    with col_v1:
-        back_v1 = st.form_submit_button("📊 經典版", use_container_width=True)
-
-if back_v1:
-    st.session_state["target_stock"] = current_code
-    st.session_state["last_viewed_stock"] = current_code
-    st.switch_page("pages/1_📊_股票分析.py")
-
-if submitted and user_query.strip():
-    new_code = resolve_stock_query(user_query.strip())
-    if new_code and new_code != current_code:
-        st.session_state["v2_current_code"] = new_code
-        st.session_state["last_viewed_stock"] = new_code
-        st.query_params["stock"] = new_code
-        st.rerun()
-
-# 自選股＋熱門股一鍵快選列（原生按鈕，手機單手點直接切換！）
+# 讀取自選股＋常用股快選清單
 quick_list = []
 try:
     wl_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "watchlist.json")
@@ -193,36 +200,69 @@ for dc, dn in [("8358", "金居"), ("2330", "台積電"), ("2317", "鴻海"), ("
     if dc not in seen_q:
         quick_list.append((dc, dn))
         seen_q.add(dc)
-
 quick_list = quick_list[:6]
 pill_labels = [f"{qc} {qn}" for qc, qn in quick_list]
 pill_map = {f"{qc} {qn}": qc for qc, qn in quick_list}
 default_pill = f"{current_code} {cur_name}" if f"{current_code} {cur_name}" in pill_map else None
 
-if hasattr(st, "pills"):
-    chosen = st.pills(
-        "快速切換",
-        options=pill_labels,
-        default=default_pill,
+
+def _on_search_enter():
+    q = str(st.session_state.get("v2_search_box", "")).strip()
+    if q:
+        nc = resolve_stock_query(q)
+        if nc and nc != st.session_state.get("v2_current_code"):
+            st.session_state["v2_current_code"] = nc
+            st.session_state["last_viewed_stock"] = nc
+            st.query_params["stock"] = nc
+
+
+# ── 頂部單行緊湊工具列（搜尋 + 分析 + 快選膠囊 + 經典版 全部並排同列）──
+col_inp, col_go, col_pills, col_v1 = st.columns([1.35, 0.65, 5.9, 0.95], vertical_alignment="center")
+
+with col_inp:
+    user_query = st.text_input(
+        "搜尋股票",
+        value=current_code,
+        key="v2_search_box",
+        placeholder="代號或中文名（如 金居）",
         label_visibility="collapsed",
-        key=f"v2_pills_{current_code}",
+        on_change=_on_search_enter,
     )
-    if chosen and pill_map.get(chosen) and pill_map[chosen] != current_code:
-        qc = pill_map[chosen]
-        st.session_state["v2_current_code"] = qc
-        st.session_state["last_viewed_stock"] = qc
-        st.query_params["stock"] = qc
+
+with col_go:
+    go_clicked = st.button("🔍 分析", type="primary", use_container_width=True)
+
+with col_pills:
+    if hasattr(st, "pills"):
+        chosen = st.pills(
+            "快選",
+            options=pill_labels,
+            default=default_pill,
+            label_visibility="collapsed",
+            key=f"v2_pills_{current_code}",
+        )
+        if chosen and pill_map.get(chosen) and pill_map[chosen] != current_code:
+            qc = pill_map[chosen]
+            st.session_state["v2_current_code"] = qc
+            st.session_state["last_viewed_stock"] = qc
+            st.query_params["stock"] = qc
+            st.rerun()
+
+with col_v1:
+    back_v1 = st.button("📊 經典版", use_container_width=True)
+
+if back_v1:
+    st.session_state["target_stock"] = current_code
+    st.session_state["last_viewed_stock"] = current_code
+    st.switch_page("pages/1_📊_股票分析.py")
+
+if go_clicked and user_query.strip():
+    new_code = resolve_stock_query(user_query.strip())
+    if new_code and new_code != current_code:
+        st.session_state["v2_current_code"] = new_code
+        st.session_state["last_viewed_stock"] = new_code
+        st.query_params["stock"] = new_code
         st.rerun()
-else:
-    q_cols = st.columns(len(quick_list))
-    for idx, (qc, qn) in enumerate(quick_list):
-        with q_cols[idx]:
-            btn_type = "primary" if qc == current_code else "secondary"
-            if st.button(f"{qc} {qn}", key=f"v2_q_{qc}", type=btn_type, use_container_width=True):
-                st.session_state["v2_current_code"] = qc
-                st.session_state["last_viewed_stock"] = qc
-                st.query_params["stock"] = qc
-                st.rerun()
 
 
 @st.cache_data(ttl=1800, show_spinner=False)

@@ -63,14 +63,15 @@ html, body {
   overflow-x: hidden;
 }
 
-/* Layout Shell */
+/* Layout Shell — 全版寬螢幕自適應（不再被 1720px 鎖死造成兩側大黑邊） */
 .app-shell {
   display: flex;
   min-height: 100vh;
   gap: 16px;
-  padding: 14px;
-  max-width: 1720px;
-  margin: 0 auto;
+  padding: 10px 6px 14px 6px;
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
 }
 
 /* Left Sidebar */
@@ -705,6 +706,44 @@ table.data-tbl tr.clickable:hover {
   font-size: 12.5px;
   color: var(--text-dim);
   padding: 10px 4px 18px;
+}
+
+/* ── Desktop High-Res Large Typography (>= 1200px) ─────── */
+@media (min-width: 1200px) {
+  html, body { font-size: 17px; }
+  .sidebar { width: 252px; padding: 20px 14px; }
+  .brand-title { font-size: 26px; }
+  .brand-sub { font-size: 12px; }
+  .nav-btn { font-size: 16.5px; padding: 11px 15px; }
+  .nav-btn .nav-tag { font-size: 12.5px; }
+  .header-title { font-size: 26px; }
+  .source-pill, .top-row-meta { font-size: 14.5px; }
+  .pill-btn { font-size: 14.5px; padding: 8px 16px; }
+  .kpi-box { padding: 12px 10px; }
+  .kpi-label { font-size: 14px; margin-bottom: 5px; }
+  .kpi-val { font-size: 22px; }
+  .card { padding: 18px 20px; gap: 14px; }
+  .card-num { font-size: 13.5px; padding: 3px 9px; }
+  .card-title { font-size: 18.5px; }
+  .card-sub { font-size: 14.5px; }
+  .card-foot { font-size: 14.5px; }
+  .badge { font-size: 14.5px; padding: 5px 14px; }
+  .kv-row { font-size: 15.5px; padding: 5px 0; }
+  .bar-head { font-size: 15px; }
+  .bar-track { height: 9px; }
+  .ring-label { font-size: 14.5px; }
+  table.data-tbl { font-size: 15px; }
+  table.data-tbl th { padding: 9px 11px; }
+  table.data-tbl td { padding: 8px 11px; }
+  .ctrl-label, .seg-btn { font-size: 14.5px; }
+  .seg-btn { padding: 6px 14px; }
+  .check-item { font-size: 15.5px; padding: 12px 14px; }
+  .global-footer { font-size: 13.5px; }
+  .chart-box-k { height: 350px; }
+  .chart-box { height: 300px; }
+  .chart-box-sm { height: 250px; }
+  .chart-box-lg { height: 490px; }
+  .chart-box-xl { height: 550px; }
 }
 
 /* ── Tablet RWD (820px ~ 1220px) ───────────────────────── */

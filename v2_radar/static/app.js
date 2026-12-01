@@ -55,18 +55,20 @@
     };
   }
 
-  function svgRing(pct, color, size = 76) {
+  function svgRing(pct, color, size = 82) {
+    const isDesk = window.innerWidth >= 1200;
+    const sz = isDesk ? Math.round(size * 1.12) : size;
     const val = Math.max(0, Math.min(100, Number(pct) || 0));
-    const r = (size - 12) / 2;
+    const r = (sz - 12) / 2;
     const c = 2 * Math.PI * r;
     const offset = c * (1 - val / 100);
     return `
-      <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
-        <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="rgba(148,163,200,0.18)" stroke-width="7"/>
-        <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${color}" stroke-width="7"
+      <svg width="${sz}" height="${sz}" viewBox="0 0 ${sz} ${sz}">
+        <circle cx="${sz / 2}" cy="${sz / 2}" r="${r}" fill="none" stroke="rgba(148,163,200,0.18)" stroke-width="7"/>
+        <circle cx="${sz / 2}" cy="${sz / 2}" r="${r}" fill="none" stroke="${color}" stroke-width="7"
           stroke-linecap="round" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${offset.toFixed(1)}"
-          transform="rotate(-90 ${size / 2} ${size / 2})"/>
-        <text x="50%" y="55%" text-anchor="middle" fill="currentColor" font-size="16" font-weight="800">${Math.round(val)}%</text>
+          transform="rotate(-90 ${sz / 2} ${sz / 2})"/>
+        <text x="50%" y="55%" text-anchor="middle" fill="currentColor" font-size="${isDesk ? 18 : 15}" font-weight="800">${Math.round(val)}%</text>
       </svg>`;
   }
 
@@ -112,6 +114,25 @@
     if (!el) return null;
     if (charts[id]) charts[id].dispose();
     const inst = echarts.init(el, null, { renderer: "canvas" });
+    // 電腦寬螢幕自動放大所有圖表的座標軸、圖例與提示字體
+    const isDesk = window.innerWidth >= 1200;
+    if (isDesk) {
+      const origSetOption = inst.setOption.bind(inst);
+      inst.setOption = (opt, ...rest) => {
+        const bump = (o) => {
+          if (!o || typeof o !== "object") return;
+          if (o.fontSize && typeof o.fontSize === "number" && o.fontSize < 15) {
+            o.fontSize = Math.round(o.fontSize * 1.18);
+          }
+          for (const k of Object.keys(o)) {
+            if (Array.isArray(o[k])) o[k].forEach(bump);
+            else if (o[k] && typeof o[k] === "object") bump(o[k]);
+          }
+        };
+        bump(opt);
+        return origSetOption(opt, ...rest);
+      };
+    }
     charts[id] = inst;
     return inst;
   }

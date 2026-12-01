@@ -18,14 +18,31 @@ from utils.helpers import (
     get_tw_stock_chinese_info,
     inject_pwa_and_ux_enhancements,
 )
-from v2_radar.analytics import (
-    build_v2_payload,
-    build_compare_payload,
-    build_market_screener_snapshot,
-    generate_v2_debate,
-    load_cached_v2_debate,
-)
-from v2_radar.builder import render_v2_dashboard_html
+import importlib
+import v2_radar.analytics as _v2_analytics
+import v2_radar.builder as _v2_builder
+
+if not all(hasattr(_v2_analytics, fn) for fn in (
+    "build_v2_payload", "build_compare_payload",
+    "build_market_screener_snapshot", "generate_v2_debate", "load_cached_v2_debate"
+)):
+    try:
+        _v2_analytics = importlib.reload(_v2_analytics)
+    except Exception:
+        pass
+
+if "initial_tab" not in _v2_builder.render_v2_dashboard_html.__code__.co_varnames:
+    try:
+        _v2_builder = importlib.reload(_v2_builder)
+    except Exception:
+        pass
+
+build_v2_payload = _v2_analytics.build_v2_payload
+build_compare_payload = getattr(_v2_analytics, "build_compare_payload", lambda base, cmp_code="": {})
+build_market_screener_snapshot = getattr(_v2_analytics, "build_market_screener_snapshot", lambda force_refresh=False: {"updated_at": "", "total_market": 0, "rows": []})
+generate_v2_debate = getattr(_v2_analytics, "generate_v2_debate", lambda payload, force_refresh=False: {"error": "請重新整理或重啟 App"})
+load_cached_v2_debate = getattr(_v2_analytics, "load_cached_v2_debate", lambda code: None)
+render_v2_dashboard_html = _v2_builder.render_v2_dashboard_html
 
 st.set_page_config(
     page_title="台股 AI 儀表板 (V2)",

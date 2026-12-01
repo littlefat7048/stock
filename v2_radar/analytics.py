@@ -1497,3 +1497,126 @@ def build_v2_payload(code: str, force_refresh: bool = False) -> dict:
 
     _save_json_cache(f"stock_v2_p2_{code}", payload)
     return payload
+
+
+def load_cached_v2_debate(code: str):
+    """讀取近 4 小時內已產生的 Gemini 多空辯論快取（無快取回傳 None）"""
+    code = str(code).strip().upper()
+    return _load_json_cache(f"debate_v2_{code}", ttl=14400)
+
+
+def generate_v2_debate(payload: dict, force_refresh: bool = False) -> dict:
+    """
+    單次呼叫 Gemini 產出「多方分析師 vs 空方風控官 vs 操盤總監」三視角結構化辯論報告。
+    只打 1 次 API、附 4 小時快取，兼顧速度、成本與深度。
+    """
+    meta = payload.get("meta", {})
+    code = meta.get("code", "")
+    name = meta.get("name", code)
+    if not code:
+        return {"error": "缺少股票代號"}
+
+    if not force_refresh:
+        cached = load_cached_v2_debate(code)
+        if cached and not cached.get("error"):
+            return cached
+
+    try:
+        from modules.ai_analysis import _get_api_key
+        import google.generativeai as genai
+
+        api_key = _get_api_key()
+        if not api_key:
+            return {"error": "尚未設定 GEMINI_API_KEY（請於 Streamlit Cloud Secrets 或 .streamlit/secrets.toml 設定）。"}
+
+        genai.configure(api_key=api_key)
+        kpi = payload.get("kpi", {})
+        ov = payload.get("overview", {})
+        kl = payload.get("kline", {})
+        cr = payload.get("chip_risk", {})
+        fv = payload.get("financials_val", {})
+        fund = payload.get("fundamentals", {})
+
+        context_summary = {
+            "股票": f"{code} {name}（{meta.get('market', '')} / {'、'.join(meta.get('industries', []))}）",
+            "最新日期": kpi.get("latest_date"),
+            "價格與量能": {
+                "收盤": kpi.get("close"),
+                "漲跌": f"{kpi.get('change')} ({kpi.get('change_pct')}%)",
+                "成交量張數": kpi.get("volume_lots"),
+                "20日VWAP": kl.get("vwap20"),
+                "支撐": kl.get("support"),
+                "壓力": kl.get("resistance"),
+                "ATR防守價": ov.get("atr_stop"),
+                "近期型態": [x.get("name") for x in (kl.get("patterns") or [])[:4]],
+            },
+            "籌碼與風險": {
+                "三大法人近5日張": ov.get("inst_5d"),
+                "三大法人近20日張": ov.get("inst_20d"),
+                "最新融資張": cr.get("latest_margin"),
+                "融資使用率%": cr.get("margin_util"),
+                "推估融資均價": cr.get("w_avg_cost"),
+                "6成推估維持率%": cr.get("est_maint_ratio_60"),
+                "近5日平均當沖%": cr.get("avg_dt_ratio_5d"),
+                "信用備註與處置": f"{cr.get('latest_note')} / {cr.get('disposal', {}).get('level')}",
+                "風險警示": ov.get("risk_flags"),
+            },
+            "基本面與財報": {
+                "最新月營收": fund.get("revenue_summary"),
+                "評價位階": fund.get("river", {}).get("summary"),
+                "近四季TTM_EPS": fv.get("ttm_eps"),
+                "最新三率": f"毛利{fv.get('latest_gm')}% / 營益{fv.get('latest_om')}% / 淨利{fv.get('latest_nm')}%",
+                "5年P50合理價": fv.get("fair_pe_price"),
+            },
+        }
+
+        prompt = f"""你是台股專業研究團隊，請根據以下【真實盤後數據】針對「{code} {name}」進行一次精準、白話、不打高空的多空辯論。
+請嚴格只依據提供的數字發言，禁止捏造任何未出現的數據。
+
+【真實數據】：
+{json.dumps(context_summary, ensure_ascii=False)}
+
+請嚴格回傳純 JSON 格式（不要加 ```json 標記），結構如下：
+{{
+  "bull_analyst": {{
+    "headline": "多方核心論點（15字內）",
+    "points": ["具數據依據的偏多論點1", "偏多論點2", "偏多論點3"]
+  }},
+  "bear_risk_officer": {{
+    "headline": "空方與風控核心警示（15字內）",
+    "points": ["具數據依據的風險/賣壓論點1", "風險論點2", "風險論點3"]
+  }},
+  "director_verdict": {{
+    "stance": "偏多佈局 / 區間操作 / 保守觀望 / 嚴控風險（四選一）",
+    "summary": "操盤總監 100~150 字白話結論，明確說明多空誰佔上風、現階段該怎麼操作與防守價位紀律。",
+    "key_triggers": ["接下來關鍵觀察點1（含具體價位或籌碼條件）", "關鍵觀察點2", "關鍵觀察點3"]
+  }}
+}}"""
+
+        last_err = None
+        resp_text = None
+        used_model = None
+        for mname in ["gemini-2.5-flash", "gemini-3.8-flash", "gemini-flash-latest"]:
+            try:
+                model = genai.GenerativeModel(mname)
+                res = model.generate_content(prompt)
+                if res and getattr(res, "text", None):
+                    resp_text = res.text.strip()
+                    used_model = mname
+                    break
+            except Exception as e:
+                last_err = str(e)
+                continue
+
+        if not resp_text:
+            return {"error": f"Gemini 呼叫失敗：{last_err or '無回應'}"}
+
+        cleaned = re.sub(r"^```(?:json)?\s*", "", resp_text)
+        cleaned = re.sub(r"\s*```$", "", cleaned).strip()
+        parsed = json.loads(cleaned)
+        parsed["generated_at"] = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M")
+        parsed["model"] = used_model
+        _save_json_cache(f"debate_v2_{code}", parsed)
+        return parsed
+    except Exception as e:
+        return {"error": f"產生 AI 辯論時發生錯誤：{e}"}

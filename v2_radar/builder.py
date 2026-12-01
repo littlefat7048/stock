@@ -15,10 +15,11 @@ def _read_static(filename: str) -> str:
         return f.read()
 
 
-def render_v2_dashboard_html(payload: dict, stock_options: list = None, embed_mode: str = "streamlit") -> str:
+def render_v2_dashboard_html(payload: dict, stock_options: list = None, embed_mode: str = "streamlit", initial_tab: str = "overview") -> str:
     """
     回傳完整可獨立執行的 HTML 字串。
-    embed_mode: 'streamlit' (透過 window.parent.postMessage 切換股票/回 V1) 或 'standalone' (直接導頁)
+    embed_mode: 'streamlit' 或 'standalone'
+    initial_tab: 預設開啟的分頁 id（如 'overview' / 'aireview'）
     """
     css = _read_static("style.css")
     js = _read_static("app.js")
@@ -45,6 +46,7 @@ def render_v2_dashboard_html(payload: dict, stock_options: list = None, embed_mo
     window.__V2_DATA__ = {safe_json};
     window.__V2_OPTIONS__ = {safe_opts};
     window.__V2_EMBED_MODE__ = "{embed_mode}";
+    window.__V2_INIT_TAB__ = "{initial_tab}";
   </script>
   <script>{js}</script>
 </body>

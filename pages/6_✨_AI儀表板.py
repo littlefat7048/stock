@@ -18,7 +18,7 @@ from utils.helpers import (
     get_tw_stock_chinese_info,
     inject_pwa_and_ux_enhancements,
 )
-from v2_radar.analytics import build_v2_payload
+from v2_radar.analytics import build_v2_payload, generate_v2_debate, load_cached_v2_debate
 from v2_radar.builder import render_v2_dashboard_html
 
 st.set_page_config(
@@ -216,8 +216,8 @@ def _on_search_enter():
             st.query_params["stock"] = nc
 
 
-# ── 頂部單行緊湊工具列（搜尋 + 分析 + 快選膠囊 + 經典版 全部並排同列）──
-col_inp, col_go, col_pills, col_v1 = st.columns([1.35, 0.65, 5.9, 0.95], vertical_alignment="center")
+# ── 頂部單行緊湊工具列（搜尋 + 分析 + 快選膠囊 + AI辯論 + 經典版 全部並排同列）──
+col_inp, col_go, col_pills, col_ai, col_v1 = st.columns([1.3, 0.62, 5.25, 0.88, 0.85], vertical_alignment="center")
 
 with col_inp:
     user_query = st.text_input(
@@ -248,6 +248,9 @@ with col_pills:
             st.query_params["stock"] = qc
             st.rerun()
 
+with col_ai:
+    run_debate = st.button("✨ AI辯論", use_container_width=True, help="單次呼叫 Gemini 進行多方/空方/總監三視角辯論（4小時快取）")
+
 with col_v1:
     back_v1 = st.button("📊 經典版", use_container_width=True)
 
@@ -271,9 +274,19 @@ def _cached_v2_payload(stock_code: str):
 
 
 with st.spinner(f"✨ 正在載入 {current_code} {cur_name} 的 AI 儀表板數據..."):
-    payload = _cached_v2_payload(current_code)
+    payload = dict(_cached_v2_payload(current_code))
+
+init_tab = "overview"
+if run_debate:
+    init_tab = "aireview"
+    with st.spinner(f"🤖 正在呼叫 Gemini 針對 {current_code} {cur_name} 進行多空三視角辯論..."):
+        payload["ai_debate"] = generate_v2_debate(payload, force_refresh=False)
+else:
+    cached_db = load_cached_v2_debate(current_code)
+    if cached_db:
+        payload["ai_debate"] = cached_db
 
 options_list, _, _ = get_searchable_stock_options()
-html_doc = render_v2_dashboard_html(payload, stock_options=options_list, embed_mode="streamlit")
+html_doc = render_v2_dashboard_html(payload, stock_options=options_list, embed_mode="streamlit", initial_tab=init_tab)
 
 components.html(html_doc, height=960, scrolling=True)

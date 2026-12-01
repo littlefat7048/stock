@@ -4,7 +4,7 @@
   const EMBED_MODE = window.__V2_EMBED_MODE__ || "streamlit";
 
   const charts = {};
-  let activeTab = "overview";
+  let activeTab = window.__V2_INIT_TAB__ || "overview";
   let theme = localStorage.getItem("v2_theme") || "dark";
   let wbState = {
     tf: "daily",
@@ -1395,8 +1395,57 @@
     const ar = DATA.ai_review || {};
     const ap = ar.action_plan || {};
     const ov = DATA.overview || {};
+    const db = DATA.ai_debate || null;
+
+    let debateHtml = "";
+    if (db && db.error) {
+      debateHtml = `
+        <div class="card" style="margin-bottom:14px;border-color:rgba(245,158,11,0.45);">
+          <div class="card-head"><div class="card-title-wrap"><span class="card-num">AI</span><span class="card-title">Gemini 多空視角辯論</span></div><span class="badge badge-warn">未啟用 / 呼叫失敗</span></div>
+          <div style="color:var(--amber);font-size:14.5px;">⚠️ ${db.error}</div>
+        </div>`;
+    } else if (db && db.bull_analyst && db.bear_risk_officer && db.director_verdict) {
+      const bull = db.bull_analyst;
+      const bear = db.bear_risk_officer;
+      const dir = db.director_verdict;
+      debateHtml = `
+        <div class="card" style="margin-bottom:14px;border-color:var(--border-strong);">
+          <div class="card-head">
+            <div class="card-title-wrap"><span class="card-num">AI</span><span class="card-title">Gemini 多空三視角辯論</span><span class="card-sub">| 單次呼叫 · 4小時快取 · ${db.generated_at || ""}</span></div>
+            <span class="badge ${String(dir.stance || "").includes("偏多") ? "badge-bull" : "badge-warn"}">🎯 總監裁決：${dir.stance || "--"}</span>
+          </div>
+          <div class="grid-2x2">
+            <div style="background:var(--bg-card-inner);border:1px solid rgba(255,92,119,0.32);border-radius:14px;padding:14px;">
+              <div style="font-size:16px;font-weight:900;color:var(--red);margin-bottom:8px;">🐂 多方分析師：${bull.headline || ""}</div>
+              <ul class="check-list">${(bull.points || []).map((pt) => `<li class="check-item pro">${pt}</li>`).join("")}</ul>
+            </div>
+            <div style="background:var(--bg-card-inner);border:1px solid rgba(34,197,94,0.32);border-radius:14px;padding:14px;">
+              <div style="font-size:16px;font-weight:900;color:var(--green);margin-bottom:8px;">🐻 空方風控官：${bear.headline || ""}</div>
+              <ul class="check-list">${(bear.points || []).map((pt) => `<li class="check-item con">${pt}</li>`).join("")}</ul>
+            </div>
+          </div>
+          <div style="background:var(--bg-card-inner);border:1px solid var(--border-strong);border-radius:14px;padding:14px;margin-top:4px;">
+            <div style="font-size:16px;font-weight:900;color:var(--accent);margin-bottom:6px;">🎯 操盤總監綜合裁決</div>
+            <p style="font-size:15px;line-height:1.75;margin-bottom:10px;">${dir.summary || ""}</p>
+            <div style="font-weight:800;font-size:14px;color:var(--text-muted);margin-bottom:6px;">📌 接下來 3 個關鍵觀察點：</div>
+            <ul class="check-list">${(dir.key_triggers || []).map((tg) => `<li class="check-item" style="border-left:4px solid var(--accent);">${tg}</li>`).join("")}</ul>
+          </div>
+        </div>`;
+    } else {
+      debateHtml = `
+        <div class="card" style="margin-bottom:14px;border-style:dashed;border-color:var(--border-strong);">
+          <div class="card-head">
+            <div class="card-title-wrap"><span class="card-num">AI</span><span class="card-title">Gemini 多空三視角辯論（按需觸發）</span></div>
+            <span class="badge badge-info">尚未呼叫 · 節省 API 額度</span>
+          </div>
+          <div style="font-size:14.5px;color:var(--text-muted);line-height:1.7;">
+            點擊畫面最上方工具列的 <b style="color:var(--accent);">「✨ AI辯論」</b> 按鈕，系統會將本頁所有真實數據一次交給 Gemini，同時以 <b>🐂 多方分析師 / 🐻 空方風控官 / 🎯 操盤總監</b> 三視角產出白話裁決（單次 API 呼叫約 3～5 秒，並自動快取 4 小時）。
+          </div>
+        </div>`;
+    }
 
     document.getElementById("tab-aireview").innerHTML = `
+      ${debateHtml}
       <div class="grid-2x2" style="margin-bottom:14px;">
         <div class="card">
           <div class="card-head">

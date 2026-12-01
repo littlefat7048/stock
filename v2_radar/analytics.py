@@ -700,10 +700,10 @@ def _build_margin_risk(df_price: pd.DataFrame, margin_rows: list, dt_rows: list,
 
 
 def build_v2_payload(code: str, force_refresh: bool = False) -> dict:
-    """建立單檔股票的完整 V2 AI 儀表板 JSON 資料包"""
+    """建立單檔股票的完整 V2 AI 儀表板 JSON 資料包（含 Phase 2 財報估值 / AI 研判 / 策略回測）"""
     code = str(code).strip().upper()
     if not force_refresh:
-        cached = _load_json_cache(f"stock_v2_{code}", ttl=CACHE_TTL_SEC)
+        cached = _load_json_cache(f"stock_v2_p2_{code}", ttl=CACHE_TTL_SEC)
         if cached:
             return cached
 
@@ -713,7 +713,7 @@ def build_v2_payload(code: str, force_refresh: bool = False) -> dict:
     # 1. 平行向 FinMind 抓所有必要資料集
     now = datetime.now()
     d_price = (now - timedelta(days=560)).strftime("%Y-%m-%d")
-    d_inst = (now - timedelta(days=140)).strftime("%Y-%m-%d")
+    d_inst = (now - timedelta(days=400)).strftime("%Y-%m-%d")
     d_margin = (now - timedelta(days=365)).strftime("%Y-%m-%d")
     d_dt = (now - timedelta(days=60)).strftime("%Y-%m-%d")
     d_per = (now - timedelta(days=365 * 5 + 30)).strftime("%Y-%m-%d")
@@ -721,6 +721,7 @@ def build_v2_payload(code: str, force_refresh: bool = False) -> dict:
     d_div = (now - timedelta(days=365 * 11)).strftime("%Y-%m-%d")
     d_sh = (now - timedelta(days=380)).strftime("%Y-%m-%d")
     d_sbl = (now - timedelta(days=35)).strftime("%Y-%m-%d")
+    d_fs = (now - timedelta(days=950)).strftime("%Y-%m-%d")
 
     tasks = {
         "inst": ("TaiwanStockInstitutionalInvestorsBuySell", d_inst),
@@ -731,6 +732,7 @@ def build_v2_payload(code: str, force_refresh: bool = False) -> dict:
         "div": ("TaiwanStockDividend", d_div),
         "shareholding": ("TaiwanStockShareholding", d_sh),
         "sbl": ("TaiwanStockSecuritiesLending", d_sbl),
+        "fs": ("TaiwanStockFinancialStatements", d_fs),
     }
 
     fetched = {}
@@ -1168,10 +1170,89 @@ def build_v2_payload(code: str, force_refresh: bool = False) -> dict:
     # ── 7. 產業星鏈（Card 19）──
     constellation = _build_constellation(code, stock_meta, df_260, stocks_info)
 
-    # ── 8. 週K / 月K、型態辨識、策略防守價與自選快選列 ──
+    # ── 8. 週K / 月K、型態辨識、財報估值、AI 研判與策略回測資料 ──
     df_weekly = _resample_kline(df, "W-FRI")
     df_monthly = _resample_kline(df, "ME")
     patterns = _detect_patterns(df_260)
+
+    # 8A. 季度財報與三率估值（Phase 2: 財報估值）
+    fs_rows = fetched.get("fs", [])
+    quarters = []
+    if fs_rows:
+        q_map = {}
+        for r in fs_rows:
+            dt = str(r.get("date", ""))
+            tp = str(r.get("type", ""))
+            val = _safe_float(r.get("value"), None)
+            if not dt or val is None:
+                continue
+            if dt not in q_map:
+                q_map[dt] = {}
+            q_map[dt][tp] = val
+        for dt in sorted(q_map.keys())[-10:]:
+            qm = q_map[dt]
+            rev_v = qm.get("Revenue")
+            gp_v = qm.get("GrossProfit")
+            op_v = qm.get("OperatingIncome")
+            ni_v = qm.get("IncomeAfterTaxes") or qm.get("EquityAttributableToOwnersOfParent")
+            eps_v = qm.get("EPS")
+            if rev_v is None and eps_v is None:
+                continue
+            yr_s, mo_s = dt[:4], dt[5:7]
+            q_num = {"03": "Q1", "06": "Q2", "09": "Q3", "12": "Q4"}.get(mo_s, mo_s)
+            gm = round((gp_v / rev_v) * 100.0, 2) if (gp_v is not None and rev_v and rev_v > 0) else None
+            om = round((op_v / rev_v) * 100.0, 2) if (op_v is not None and rev_v and rev_v > 0) else None
+            nm = round((ni_v / rev_v) * 100.0, 2) if (ni_v is not None and rev_v and rev_v > 0) else None
+            quarters.append({
+                "date": dt,
+                "quarter": f"{yr_s} {q_num}",
+                "revenue_b": round(rev_v / 1e8, 2) if rev_v is not None else None,
+                "gross_b": round(gp_v / 1e8, 2) if gp_v is not None else None,
+                "op_b": round(op_v / 1e8, 2) if op_v is not None else None,
+                "net_b": round(ni_v / 1e8, 2) if ni_v is not None else None,
+                "eps": round(eps_v, 2) if eps_v is not None else None,
+                "gross_margin": gm,
+                "op_margin": om,
+                "net_margin": nm,
+            })
+
+    valid_eps_q = [q["eps"] for q in quarters if q["eps"] is not None]
+    ttm_eps = round(sum(valid_eps_q[-4:]), 2) if len(valid_eps_q) >= 4 else (round(valid_eps_q[-1] * 4, 2) if valid_eps_q else None)
+    ann_eps = round(valid_eps_q[-1] * 4, 2) if valid_eps_q else None
+
+    per_q = river_data.get("per_q", {})
+    val_bands = []
+    fair_pe_price = None
+    fair_gap_pct = None
+    if ttm_eps and ttm_eps > 0:
+        band_defs = [
+            ("便宜價 (P10)", _safe_float(per_q.get("10"), 12.0), "#22c55e"),
+            ("偏低價 (P25)", _safe_float(per_q.get("25"), 16.0), "#38bdf8"),
+            ("合理價 (P50)", _safe_float(per_q.get("50"), 20.0), "#8b95ff"),
+            ("偏高價 (P75)", _safe_float(per_q.get("75"), 26.0), "#f59e0b"),
+            ("昂貴價 (P90)", _safe_float(per_q.get("90"), 34.0), "#ff5c77"),
+        ]
+        for lb, mult, col in band_defs:
+            px_val = round(ttm_eps * mult, 1)
+            gap = round((px_val / latest_close - 1.0) * 100.0, 1) if latest_close > 0 else 0.0
+            val_bands.append({"label": lb, "mult": round(mult, 1), "price": px_val, "gap_pct": gap, "color": col})
+            if "P50" in lb:
+                fair_pe_price = px_val
+                fair_gap_pct = gap
+
+    latest_q = quarters[-1] if quarters else {}
+    financials_val = {
+        "quarters": quarters[-8:],
+        "ttm_eps": ttm_eps,
+        "ann_eps": ann_eps,
+        "latest_quarter": latest_q.get("quarter", "--"),
+        "latest_gm": latest_q.get("gross_margin"),
+        "latest_om": latest_q.get("op_margin"),
+        "latest_nm": latest_q.get("net_margin"),
+        "fair_pe_price": fair_pe_price,
+        "fair_gap_pct": fair_gap_pct,
+        "val_bands": val_bands,
+    }
 
     # ATR 紀律防守參考價（近1.5倍真實波幅）與風險警示標籤
     atr_stop = round(max(0.1, latest_close - 1.5 * atr14), 1)
@@ -1184,6 +1265,69 @@ def build_v2_payload(code: str, force_refresh: bool = False) -> dict:
         risk_flags.append(f"⚠️ 融資均池維持率 {chip_risk['est_maint_ratio_60']}%")
     if chip_risk.get("avg_dt_ratio_5d") is not None and chip_risk["avg_dt_ratio_5d"] >= 50:
         risk_flags.append(f"⚡ 高當沖 {chip_risk['avg_dt_ratio_5d']}%")
+
+    # 8B. AI 研判（多空劇本 + 四大構面檢核清單 + 結構化總評）
+    risk_dist = max(latest_close - atr_stop, 0.5)
+    reward_dist = max(resist_px - latest_close, 0.0)
+    rr_ratio = round(reward_dist / risk_dist, 2)
+
+    pros_list, cons_list = [], []
+    if latest_close > ma20:
+        pros_list.append(f"技術面：收盤 {latest_close} 站上月線 MA20（{round(ma20, 1)}）")
+    else:
+        cons_list.append(f"技術面：收盤 {latest_close} 仍在月線 MA20（{round(ma20, 1)}）之下，上檔具均線反壓")
+    if inst_5d > 0:
+        pros_list.append(f"籌碼面：三大法人近 5 日合計買超 +{int(inst_5d):,} 張")
+    else:
+        cons_list.append(f"籌碼面：三大法人近 5 日合計賣超 {int(inst_5d):,} 張")
+    if rev_summary.get("latest_yoy") is not None:
+        if rev_summary["latest_yoy"] >= 15:
+            pros_list.append(f"基本面：{rev_summary['latest_ym']} 月營收年增 +{rev_summary['latest_yoy']}%（強勁成長）")
+        elif rev_summary["latest_yoy"] < 0:
+            cons_list.append(f"基本面：{rev_summary['latest_ym']} 月營收年減 {rev_summary['latest_yoy']}%")
+    if len(valid_eps_q) >= 2 and valid_eps_q[-1] > valid_eps_q[-2]:
+        pros_list.append(f"獲利動能：最新單季 EPS {valid_eps_q[-1]} 元較前季（{valid_eps_q[-2]} 元）成長")
+    elif len(valid_eps_q) >= 2 and valid_eps_q[-1] < valid_eps_q[-2]:
+        cons_list.append(f"獲利動能：最新單季 EPS {valid_eps_q[-1]} 元較前季（{valid_eps_q[-2]} 元）下滑")
+    if river_data.get("summary", {}).get("per_pct") is not None:
+        pp = river_data["summary"]["per_pct"]
+        if pp <= 35:
+            pros_list.append(f"評價位階：本益比處於近 5 年偏低百分位（P{pp}）")
+        elif pp >= 75:
+            cons_list.append(f"評價位階：本益比處於近 5 年偏高區（P{pp}，需留意修正估值風險）")
+    for rf in risk_flags:
+        cons_list.append(f"籌碼風險：{rf}")
+    if not pros_list:
+        pros_list.append("短線具跌深技術性反彈觀察空間，留意量能是否放大")
+    if not cons_list:
+        cons_list.append("目前未見顯著信用管制或極端乖離警報，仍需嚴守防守價")
+
+    ai_review = {
+        "stance": "偏多佈局" if (overall_score >= 68 and inst_5d >= 0) else ("保守觀望 / 嚴控風險" if (overall_score < 48 or len(risk_flags) >= 2) else "區間操作 / 分批觀察"),
+        "action_plan": {
+            "support_zone": f"{round(support_px * 0.98, 1)} ～ {round(support_px * 1.02, 1)} 元",
+            "vwap_ref": f"{vwap20} 元（目前乖離 {vwap_diff_pct:+.1f}%）",
+            "atr_stop": f"{atr_stop} 元（1.5x ATR14 = {round(1.5 * atr14, 1)} 元）",
+            "target_zone": f"{resist_px} 元（近60日高檔壓力區）",
+            "rr_ratio": rr_ratio,
+        },
+        "pros": pros_list,
+        "cons": cons_list,
+        "paragraphs": [
+            f"【趨勢與位階】{stock_meta.get('name', code)}（{code}）最新收盤 {latest_close} 元（日漲跌 {chg_pct:+.2f}%），目前處於「{trend_text} / {short_state}」結構，近 20 日均價 VWAP 為 {vwap20} 元，RSI(14) 位於 {round(rsi14, 1)}。短線關鍵支撐落在 {support_px} 元，上檔壓力區約 {resist_px} 元。",
+            f"【籌碼與風險】三大法人近 5 日淨買賣 {int(inst_5d):+,} 張、近 20 日 {int(inst_20d):+,} 張；最新融資餘額 {chip_risk['latest_margin']:,} 張（使用率 {chip_risk['margin_util']}%），近 5 日平均當沖比 {chip_risk['avg_dt_ratio_5d'] if chip_risk['avg_dt_ratio_5d'] is not None else '--'}%。"
+            + (f" 等比例模型推估場內融資均價約 {chip_risk['w_avg_cost']} 元（6成維持率約 {chip_risk['est_maint_ratio_60']}%）。" if chip_risk.get("w_avg_cost") else ""),
+            f"【基本面與估值】"
+            + (f"近四季 TTM EPS 合計 {ttm_eps} 元，最新單季毛利率 {latest_q.get('gross_margin')}% / 營益率 {latest_q.get('op_margin')}%；" if ttm_eps is not None else "")
+            + (f"以 5 年中位數本益比推算合理參考價約 {fair_pe_price} 元（與現價差距 {fair_gap_pct:+.1f}%）。" if fair_pe_price else "目前以技術與籌碼位階為主觀察。"),
+        ],
+    }
+
+    # 將每日法人合計淨買賣寫進 daily kline，供瀏覽器端「策略回測」即時回測法人跟單策略
+    inst_net_by_date = {dt: round(v["f"] + v["t"] + v["d"], 1) for dt, v in inst_daily.items()}
+    daily_records = _df_to_kline_records(df_260, 260)
+    for rec in daily_records:
+        rec["inst"] = inst_net_by_date.get(rec["date"], 0.0)
 
     # 讀取自選股作為手機一鍵快選膠囊
     quick_stocks = []
@@ -1232,7 +1376,7 @@ def build_v2_payload(code: str, force_refresh: bool = False) -> dict:
             "data_count": len(df_260),
         },
         "kline": {
-            "daily": _df_to_kline_records(df_260, 260),
+            "daily": daily_records,
             "weekly": _df_to_kline_records(df_weekly, 160),
             "monthly": _df_to_kline_records(df_monthly, 60),
             "vwap20": vwap20,
@@ -1347,7 +1491,9 @@ def build_v2_payload(code: str, force_refresh: bool = False) -> dict:
             "shareholding_summary": sh_summary,
         },
         "chip_risk": chip_risk,
+        "financials_val": financials_val,
+        "ai_review": ai_review,
     }
 
-    _save_json_cache(f"stock_v2_{code}", payload)
+    _save_json_cache(f"stock_v2_p2_{code}", payload)
     return payload
